@@ -2120,20 +2120,27 @@ button:disabled {
   max-width: 390px;
 }
 
-.metal-sphere-row {
+.metal-sphere-anchor {
+  position: relative;
+  width: 215px;
+  height: 215px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
 }
 
 .ground-side-visual {
+  position: absolute;
+  left: calc(100% - 2px);
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-left: -2px;
-  opacity: 0.35;
+  width: 72px;
+  opacity: 0.36;
   transition: opacity 180ms ease;
+  pointer-events: none;
 }
 
 .ground-side-visual.connected {
@@ -2141,17 +2148,19 @@ button:disabled {
 }
 
 .ground-cable {
-  width: 38px;
+  width: 56px;
   height: 4px;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--gold-bright), var(--gold-amber));
+  align-self: flex-start;
 }
 
 .ground-symbol {
-  font-size: 1.45rem;
+  font-size: 1.55rem;
   line-height: 1.1;
   color: var(--gold-bright);
   font-weight: 900;
+  margin-left: 16px;
 }
 
 :root[data-theme='light'] .ground-symbol {
@@ -2163,10 +2172,78 @@ button:disabled {
   font-weight: 700;
   color: var(--gold-champagne);
   white-space: nowrap;
+  margin-left: 12px;
 }
 
 :root[data-theme='light'] .ground-side-visual small {
   color: #92400e;
+}
+
+/* Flowing electron particles (grounding cable + physical contact boundary) */
+.flow-electron-orb {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 30% 30%, #e0f2fe, var(--electron));
+  color: #021526;
+  font-weight: 900;
+  font-size: 0.9rem;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.9), 0 0 6px #ffffff;
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0;
+}
+
+.flow-electron-orb.ground-out {
+  left: -14px;
+  animation: electron-ground-out 780ms ease-in-out forwards;
+}
+
+.flow-electron-orb.ground-in {
+  left: -14px;
+  animation: electron-ground-in 780ms ease-in-out forwards;
+}
+
+.flow-electron-orb.contact-into-sphere {
+  left: -12px;
+  animation: electron-contact-in 720ms ease-in-out forwards;
+}
+
+.flow-electron-orb.contact-out-of-sphere {
+  left: -12px;
+  animation: electron-contact-out 720ms ease-in-out forwards;
+}
+
+@keyframes electron-ground-out {
+  0% { transform: translateX(-8px) scale(0.85); opacity: 0; }
+  18% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(74px) scale(0.75); opacity: 0; }
+}
+
+@keyframes electron-ground-in {
+  0% { transform: translateX(74px) scale(0.75); opacity: 0; }
+  18% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(-14px) scale(0.95); opacity: 0; }
+}
+
+@keyframes electron-contact-in {
+  0% { transform: translateX(-76px) scale(0.9); opacity: 0; }
+  20% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(52px) scale(0.95); opacity: 0; }
+}
+
+@keyframes electron-contact-out {
+  0% { transform: translateX(52px) scale(0.95); opacity: 0; }
+  20% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(-76px) scale(0.85); opacity: 0; }
 }
 
 .charged-rod {

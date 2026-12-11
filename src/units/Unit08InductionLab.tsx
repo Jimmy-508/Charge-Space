@@ -12,71 +12,156 @@ interface Unit08Props {
 
 type SubLabMode = 'induction' | 'grounding' | 'contact' | 'electroscope'
 
+interface FlowingElectron {
+  id: number
+  kind: 'ground-out' | 'ground-in' | 'contact-into-sphere' | 'contact-out-of-sphere'
+  delayMs: number
+  offsetY: number
+}
+
 export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
   const [subMode, setSubMode] = useState<SubLabMode>('induction')
   const [rodSign, setRodSign] = useState<-1 | 1>(-1)
-  const [rodX, setRodX] = useState(18) // percent 10..maxRodX
+  /** Normalized approach progress 0 (far left) -> 1 (closest / touching) — resolution-independent! */
+  const [approach, setApproach] = useState(0.15)
   const [grounded, setGrounded] = useState(false)
   const [retainedCharge, setRetainedCharge] = useState(0)
   const [hasTouched, setHasTouched] = useState(false)
   const [contactFlash, setContactFlash] = useState(false)
   const [resetToast, setResetToast] = useState(false)
+  const [flowingElectrons, setFlowingElectrons] = useState<FlowingElectron[]>([])
+
+  // Measured geometry bounds for pixel-accurate rod placement across 1920px, 1440px, 1366px, and mobile!
+  const [rodBoundsPct, setRodBoundsPct] = useState({ minPct: 16, maxPct: 60 })
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const rodElRef = useRef<HTMLDivElement | null>(null)
+  const targetElRef = useRef<HTMLDivElement | null>(null)
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const stageDownRef = useRef<{ x: number; y: number } | null>(null)
+  const prevRetainedRef = useRef(0)
+  const stepTimersRef = useRef<number[]>([])
+
   const { registerDraggable, hoveredIds, grabbedIds } = useGesture()
 
-  const resetAll = useCallback((showToast = false) => {
-    setRodX(18)
-    setGrounded(false)
-    setRetainedCharge(0)
-    setHasTouched(false)
-    setContactFlash(false)
-    if (showToast) {
-      setResetToast(true)
-      window.setTimeout(() => setResetToast(false), 900)
-    }
+  const clearStepTimers = useCallback(() => {
+    stepTimersRef.current.forEach((id) => window.clearTimeout(id))
+    stepTimersRef.current = []
   }, [])
+
+  const spawnFlowStream = useCallback((kind: FlowingElectron['kind'], count: number) => {
+    const batch: FlowingElectron[] = Array.from({ length: Math.max(1, Math.min(5, count)) }, (_, idx) => ({
+      id: Date.now() + Math.random() + idx,
+      kind,
+      delayMs: idx * 115,
+      offsetY: (idx - (count - 1) / 2) * 14,
+    }))
+    setFlowingElectrons((prev) => [...prev.slice(-8), ...batch])
+    const cleanup = window.setTimeout(() => {
+      const ids = new Set(batch.map((b) => b.id))
+      setFlowingElectrons((prev) => prev.filter((item) => !ids.has(item.id)))
+    }, 1100 + count * 120)
+    stepTimersRef.current.push(cleanup)
+  }, [])
+
+  const resetAll = useCallback(
+    (showToast = false) => {
+      clearStepTimers()
+      setApproach(0.15)
+      setGrounded(false)
+      setRetainedCharge(0)
+      prevRetainedRef.current = 0
+      setHasTouched(false)
+      setContactFlash(false)
+      setFlowingElectrons([])
+      if (showToast) {
+        setResetToast(true)
+        window.setTimeout(() => setResetToast(false), 900)
+      }
+    },
+    [clearStepTimers],
+  )
 
   useEffect(() => {
     resetAll(false)
   }, [resetSignal, subMode, resetAll])
 
-  // Contact & electroscope allow the rod to reach right up to the metal edge
-  const maxRodX = subMode === 'contact' ? 56 : subMode === 'electroscope' ? 52 : 44
-  const proximity = Math.max(0, Math.min(1, (rodX - 12) / (maxRodX - 12)))
+  useEffect(() => () => clearStepTimers(), [clearStepTimers])
 
-  // Continuous grounding physics:
-  // While grounded, Earth balances far-end charge dynamically.
-  // If user disconnects ground while rod is close -> opposite charge stays locked!
-  // If user moves rod away while STILL grounded -> charge returns to 0 (classic CAP exam concept!).
+  // Measure real stage, rod, and target (sphere or electroscope) rects so contact physically touches on EVERY screen width!
+  const measureRodBounds = useCallback(() => {
+    const stageRect = stageRef.current?.getBoundingClientRect()
+    const rodRect = rodElRef.current?.getBoundingClientRect()
+    const targetRect = targetElRef.current?.getBoundingClientRect()
+    if (!stageRect || !rodRect || !targetRect || stageRect.width === 0) return
+
+    const minPx = rodRect.width / 2 + 18
+    // In contact mode: rod's right edge physically touches target's left edge (slight 4px contact kiss).
+    // In induction / grounding / electroscope: rod stops close with a clear ~44px air gap (never touching!).
+    const desiredGapPx = subMode === 'contact' ? -4 : subMode === 'electroscope' ? 32 : 46
+    const maxPx = Math.max(minPx + 40, targetRect.left - stageRect.left - rodRect.width / 2 - desiredGapPx)
+
+    setRodBoundsPct({
+      minPct: Math.max(8, (minPx / stageRect.width) * 100),
+      maxPct: Math.min(82, (maxPx / stageRect.width) * 100),
+    })
+  }, [subMode])
+
   useEffect(() => {
-    if (!grounded) return
-    if (proximity > 0.25) {
-      setRetainedCharge(rodSign > 0 ? -Math.round(proximity * 4) : Math.round(proximity * 4))
-    } else {
-      setRetainedCharge(0)
+    measureRodBounds()
+    const ro = new ResizeObserver(measureRodBounds)
+    if (stageRef.current) ro.observe(stageRef.current)
+    window.addEventListener('resize', measureRodBounds)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measureRodBounds)
     }
-  }, [grounded, proximity, rodSign])
+  }, [measureRodBounds, subMode])
 
-  // Contact charging (in both Contact lab AND Electroscope when touching knob!)
+  const rodLeftPct = rodBoundsPct.minPct + approach * (rodBoundsPct.maxPct - rodBoundsPct.minPct)
+  const proximity = approach
+
+  // Continuous grounding physics + animated flowing electrons along the ground wire!
   useEffect(() => {
-    const canContact = subMode === 'contact' || subMode === 'electroscope'
-    if (canContact && proximity > 0.94 && !grounded) {
+    if (subMode !== 'grounding' || !grounded) return
+    const targetCharge = proximity > 0.25 ? (rodSign > 0 ? -Math.round(proximity * 4) : Math.round(proximity * 4)) : 0
+    const prevCharge = prevRetainedRef.current
+    if (targetCharge !== prevCharge) {
+      // If net charge increased (+delta), electrons left sphere -> flowed OUT to Earth!
+      // If net charge decreased (-delta), electrons entered sphere <- flowed IN from Earth!
+      const deltaNet = targetCharge - prevCharge
+      spawnFlowStream(deltaNet > 0 ? 'ground-out' : 'ground-in', Math.abs(deltaNet))
+      prevRetainedRef.current = targetCharge
+      setRetainedCharge(targetCharge)
+    }
+  }, [subMode, grounded, proximity, rodSign, spawnFlowStream])
+
+  // True physical contact charging in Contact mode with staggered flowing electron particles!
+  useEffect(() => {
+    if (subMode !== 'contact') return
+    if (proximity >= 0.96 && !hasTouched) {
       const targetCharge = rodSign > 0 ? 4 : -4
-      if (!hasTouched || retainedCharge !== targetCharge) {
-        setHasTouched(true)
-        setRetainedCharge(targetCharge)
-        setContactFlash(true)
-        const timer = window.setTimeout(() => setContactFlash(false), 750)
-        return () => window.clearTimeout(timer)
+      setHasTouched(true)
+      setContactFlash(true)
+      // Negative rod -> electrons flow INTO sphere; Positive rod -> electrons flow OUT OF sphere into rod
+      spawnFlowStream(rodSign < 0 ? 'contact-into-sphere' : 'contact-out-of-sphere', 4)
+
+      // Increment sphere charge step-by-step in sync with the 4 flowing electrons!
+      const signStep = targetCharge > 0 ? 1 : -1
+      for (let step = 1; step <= 4; step++) {
+        const tId = window.setTimeout(() => {
+          prevRetainedRef.current = signStep * step
+          setRetainedCharge(signStep * step)
+        }, step * 140)
+        stepTimersRef.current.push(tId)
       }
+      const flashEnd = window.setTimeout(() => setContactFlash(false), 900)
+      stepTimersRef.current.push(flashEnd)
     }
-  }, [subMode, proximity, grounded, hasTouched, retainedCharge, rodSign])
+  }, [subMode, proximity, hasTouched, rodSign, spawnFlowStream])
 
   const toggleGround = () => {
+    if (subMode !== 'grounding') return
     setGrounded((prev) => !prev)
   }
 
@@ -85,11 +170,23 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       computeInductionState({
         rodCharge: rodSign * 6,
         proximity,
-        grounded,
-        touched: (subMode === 'contact' || subMode === 'electroscope') && hasTouched,
+        grounded: subMode === 'grounding' && grounded,
+        touched: false, // stepped retainedCharge drives exact animated contact electron transfer
         retainedCharge,
       }),
-    [rodSign, proximity, grounded, subMode, hasTouched, retainedCharge],
+    [rodSign, proximity, subMode, grounded, retainedCharge],
+  )
+
+  const updateApproachFromClientX = useCallback(
+    (clientX: number) => {
+      const rect = stageRef.current?.getBoundingClientRect()
+      if (!rect || rect.width === 0) return
+      const pct = ((clientX - rect.left) / rect.width) * 100
+      const span = Math.max(1, rodBoundsPct.maxPct - rodBoundsPct.minPct)
+      const next = Math.max(0, Math.min(1, (pct - rodBoundsPct.minPct) / span))
+      setApproach(next)
+    },
+    [rodBoundsPct],
   )
 
   // Gold hand draggable rod
@@ -97,23 +194,13 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
     return registerDraggable({
       id: 'induction-charged-rod',
       getRect: () => rodElRef.current?.getBoundingClientRect() ?? null,
-      onDragMove: (_hand, pt) => {
-        const rect = stageRef.current?.getBoundingClientRect()
-        if (!rect || rect.width === 0) return
-        const pct = ((pt.x - rect.left) / rect.width) * 100
-        setRodX(Math.max(10, Math.min(maxRodX, pct)))
-      },
+      onDragMove: (_hand, pt) => updateApproachFromClientX(pt.x),
     })
-  }, [registerDraggable, maxRodX])
+  }, [registerDraggable, updateApproachFromClientX])
 
   const startMouseDrag = (ev: React.PointerEvent) => {
     ev.preventDefault()
-    const onMove = (e: PointerEvent) => {
-      const rect = stageRef.current?.getBoundingClientRect()
-      if (!rect) return
-      const pct = ((e.clientX - rect.left) / rect.width) * 100
-      setRodX(Math.max(10, Math.min(maxRodX, pct)))
-    }
+    const onMove = (e: PointerEvent) => updateApproachFromClientX(e.clientX)
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
@@ -144,15 +231,15 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
     })
   }, [indState.sphereElectrons, indState.electronShift, positiveLattice])
 
-  // Rod visible charge count drops slightly after transferring charge in contact mode
-  const rodSignCount = subMode === 'contact' && hasTouched ? 4 : 6
+  // Rod visible charge count drops as electrons transfer in contact mode
+  const rodSignCount = subMode === 'contact' ? Math.max(2, 6 - Math.abs(retainedCharge)) : 6
 
   // Grounding 3-step live guide status
   const gStep1 = proximity > 0.45
   const gStep2 = grounded && proximity > 0.25
   const gStep3 = !grounded && proximity < 0.2 && indState.sphereNetCharge !== 0
 
-  // Electroscope leaf charge symbol display
+  // Electroscope leaf charge symbol display (pure induction — no grounding button)
   const leafSignChar =
     indState.electroscopeLeafCharge < -0.4
       ? '−'
@@ -160,21 +247,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         ? '+'
         : ''
   const knobSignChar =
-    grounded
-      ? proximity > 0.25
-        ? rodSign < 0
-          ? '+'
-          : '−'
-        : ''
-      : proximity > 0.25
-        ? rodSign < 0
-          ? '+'
-          : '−'
-        : indState.sphereNetCharge > 0
-          ? '+'
-          : indState.sphereNetCharge < 0
-            ? '−'
-            : ''
+    proximity > 0.25 ? (rodSign < 0 ? '+' : '−') : ''
 
   return (
     <div className="unit-layout unit-induction">
@@ -190,7 +263,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
             className={`pill-btn ${rodSign < 0 ? 'is-active' : ''}`}
             onClick={() => {
               setRodSign(-1)
-              if (subMode !== 'electroscope') resetAll(false)
+              resetAll(false)
             }}
             data-gesture-clickable="true"
           >
@@ -201,7 +274,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
             className={`pill-btn ${rodSign > 0 ? 'is-active' : ''}`}
             onClick={() => {
               setRodSign(1)
-              if (subMode !== 'electroscope') resetAll(false)
+              resetAll(false)
             }}
             data-gesture-clickable="true"
           >
@@ -214,7 +287,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         </div>
       </div>
 
-      {/* Sub-lab selector (4 Junior High Electrostatics Topics — Insulator polarization removed per curriculum focus) */}
+      {/* Sub-lab selector */}
       <div className="preset-strip glass-card">
         <span className="strip-label">實驗主題：</span>
         <button type="button" className={`preset-chip ${subMode === 'induction' ? 'active' : ''}`} onClick={() => setSubMode('induction')} data-gesture-clickable="true">
@@ -231,7 +304,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         </button>
       </div>
 
-      {/* Main Interactive Stage (Rock-steady vertical alignment — zero jumping!) */}
+      {/* Main Interactive Stage (Rock-steady alignment — zero vertical or horizontal jumping!) */}
       <section
         ref={stageRef}
         className={`glass-card induction-stage ${contactFlash ? 'is-contact-flash' : ''}`}
@@ -262,14 +335,14 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       >
         {resetToast && <div className="atom-reset-toast">已重設實驗</div>}
 
-        {/* Top-center subtle status banner for Contact / Grounding */}
+        {/* Top-center status bar for Contact / Grounding */}
         {subMode === 'contact' && (
           <div className="stage-phase-pill">
             {hasTouched
               ? rodSign < 0
-                ? '已接觸起電：電子由負電棒轉移至金屬球 → 金屬球帶負電（同性電）'
-                : '已接觸起電：金屬球電子流向正電棒 → 金屬球帶正電（同性電）'
-              : '將帶電棒向右拖曳至「接觸金屬球」觀察電子直接轉移'}
+                ? '已接觸起電：電子由負電棒流入金屬球 → 金屬球帶負電（同性電）'
+                : '已接觸起電：金屬球電子流出至正電棒 → 金屬球帶正電（同性電）'
+              : '將帶電棒向右拖曳至「實際接觸金屬球」觀察電子流入／流出'}
           </div>
         )}
         {subMode === 'grounding' && (
@@ -286,20 +359,18 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
           </div>
         )}
 
-        {/* Charged Rod (Draggable by Gold Hand or Mouse/Touch) */}
+        {/* Charged Rod (Physically reaches sphere edge in Contact mode!) */}
         <div
           ref={rodElRef}
           className={`charged-rod ${rodSign < 0 ? 'negative' : 'positive'} ${hoveredIds.has('induction-charged-rod') ? 'gesture-hover' : ''} ${grabbedIds.has('induction-charged-rod') ? 'gesture-grabbed' : ''}`}
-          style={{ left: `${rodX}%` }}
+          style={{ left: `${rodLeftPct}%` }}
           onPointerDown={startMouseDrag}
           role="slider"
           aria-label="拖曳帶電棒靠近或遠離"
-          aria-valuenow={Math.round(rodX)}
+          aria-valuenow={Math.round(approach * 100)}
           tabIndex={0}
         >
-          <span className="rod-title">
-            {rodSign < 0 ? '帶負電棒' : '帶正電棒'}
-          </span>
+          <span className="rod-title">{rodSign < 0 ? '帶負電棒' : '帶正電棒'}</span>
           <div className="rod-signs">
             {Array.from({ length: rodSignCount }).map((_, i) => (
               <span key={i}>{rodSign < 0 ? '−' : '+'}</span>
@@ -308,16 +379,9 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
           <small className="rod-hint">← 捏合／拖曳移動 →</small>
         </div>
 
-        {/* Electron Transfer Flash in Contact Mode */}
-        {contactFlash && (
-          <div className="contact-transfer-badge">
-            {rodSign < 0 ? 'e⁻ ──▶ 流入金屬體' : '◀── e⁻ 流出至正電棒'}
-          </div>
-        )}
-
-        {/* Right Side: Electroscope OR Conductor Metal Sphere */}
+        {/* Right Side: Electroscope OR Centered Conductor Metal Sphere */}
         {subMode === 'electroscope' ? (
-          <div className="electroscope-rig">
+          <div ref={targetElRef} className="electroscope-rig">
             <div className={`es-knob ${knobSignChar === '+' ? 'is-pos' : knobSignChar === '−' ? 'is-neg' : ''}`}>
               <span>金屬盤（{indState.nearEndChargeLabel}）</span>
               {knobSignChar && (
@@ -327,7 +391,6 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                   <span>{knobSignChar}</span>
                 </div>
               )}
-              {grounded && <div className="es-ground-tag">⏚ 接地導通中</div>}
             </div>
             <div className="es-stem" />
             <div className="es-glass">
@@ -351,11 +414,12 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
           </div>
         ) : (
           <div className="metal-sphere-rig">
-            <div className="metal-sphere-row">
+            {/* Anchor container strictly equals sphere width so sphere stays 100% centered over insulating stand! */}
+            <div className="metal-sphere-anchor">
               <div
+                ref={targetElRef}
                 className={`metal-sphere ${indState.sphereNetCharge > 0 ? 'net-pos' : indState.sphereNetCharge < 0 ? 'net-neg' : 'net-neutral'}`}
               >
-                {/* Near / Far region labels */}
                 {settings.showLabels && (
                   <>
                     <span className="end-badge near">近端：{indState.nearEndChargeLabel}</span>
@@ -363,7 +427,6 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                   </>
                 )}
 
-                {/* Fixed positive lattice ions */}
                 {positiveLattice.map((p, idx) => (
                   <span
                     key={`pos-${idx}`}
@@ -375,7 +438,6 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                   </span>
                 ))}
 
-                {/* Mobile free electrons */}
                 {freeElectrons.map((e, idx) => (
                   <span
                     key={`ele-${idx}`}
@@ -388,7 +450,25 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                 ))}
               </div>
 
-              {/* Side-mounted Grounding Wire visual (never shifts sphere vertically!) */}
+              {/* Flowing electron particles crossing the LEFT contact boundary in Contact mode */}
+              {subMode === 'contact' &&
+                flowingElectrons
+                  .filter((f) => f.kind === 'contact-into-sphere' || f.kind === 'contact-out-of-sphere')
+                  .map((f) => (
+                    <span
+                      key={f.id}
+                      className={`flow-electron-orb ${f.kind}`}
+                      style={{
+                        top: `calc(50% + ${f.offsetY}px)`,
+                        animationDelay: `${f.delayMs}ms`,
+                      }}
+                      aria-hidden="true"
+                    >
+                      −
+                    </span>
+                  ))}
+
+              {/* Absolutely positioned RIGHT grounding wire so sphere NEVER shifts off-center! */}
               {subMode === 'grounding' && (
                 <div className={`ground-side-visual ${grounded ? 'connected' : ''}`}>
                   <div className="ground-cable" />
@@ -404,6 +484,22 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                         : '已接地'
                       : '未接地'}
                   </small>
+                  {/* Flowing electron particles streaming along the ground cable */}
+                  {flowingElectrons
+                    .filter((f) => f.kind === 'ground-out' || f.kind === 'ground-in')
+                    .map((f) => (
+                      <span
+                        key={f.id}
+                        className={`flow-electron-orb ${f.kind}`}
+                        style={{
+                          top: `calc(34% + ${f.offsetY * 0.45}px)`,
+                          animationDelay: `${f.delayMs}ms`,
+                        }}
+                        aria-hidden="true"
+                      >
+                        −
+                      </span>
+                    ))}
                 </div>
               )}
             </div>
@@ -412,31 +508,31 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         )}
       </section>
 
-      {/* Bottom Controls & Readout Cards (Fixed position — never causes stage jump!) */}
+      {/* Bottom Controls & Readout Cards (Fixed steady line count — zero sudden height shifts!) */}
       <div className="force-bottom-grid">
         <div className="glass-card slider-controls-grid">
           <label className="range-field">
-            <span>帶電棒距離控制（靠近程度：{Math.round(proximity * 100)}%）：</span>
+            <span>帶電棒距離控制（靠近程度：{Math.round(approach * 100)}%）：</span>
             <input
               type="range"
-              min={10}
-              max={maxRodX}
-              value={Math.round(rodX)}
-              onChange={(e) => setRodX(Number(e.target.value))}
+              min={0}
+              max={100}
+              value={Math.round(approach * 100)}
+              onChange={(e) => setApproach(Number(e.target.value) / 100)}
             />
           </label>
           <div className="quick-jump-row">
-            <button type="button" className="secondary-btn" onClick={() => setRodX(12)} data-gesture-clickable="true">
+            <button type="button" className="secondary-btn" onClick={() => setApproach(0)} data-gesture-clickable="true">
               移開帶電棒
             </button>
-            <button type="button" className="primary-btn" onClick={() => setRodX(maxRodX)} data-gesture-clickable="true">
+            <button type="button" className="primary-btn" onClick={() => setApproach(1)} data-gesture-clickable="true">
               {subMode === 'contact'
                 ? '接觸金屬球'
                 : subMode === 'electroscope'
-                  ? '靠近／接觸金屬盤'
+                  ? '靠近金屬盤'
                   : '靠近金屬球'}
             </button>
-            {(subMode === 'grounding' || subMode === 'electroscope') && (
+            {subMode === 'grounding' && (
               <button
                 type="button"
                 className={`pill-btn ${grounded ? 'is-gold-active' : ''}`}
@@ -459,17 +555,12 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
               整體淨電荷：{formatSignedCharge(indState.sphereNetCharge)}（
               {indState.sphereNetCharge === 0 ? '電中性' : indState.sphereNetCharge > 0 ? '帶正電' : '帶負電'}）
             </strong>
-            {subMode === 'induction' && proximity > 0.25 && (
-              <span className="muted-hint">
-                近端異性吸引力（{indState.nearForceStrength}）&gt; 遠端同性排斥力（{indState.farForceStrength}）→ 淨吸引力 {indState.netAttractionStrength}
-              </span>
-            )}
           </div>
           <p className="muted-hint">
             {subMode === 'induction' && '無接觸、無接地時，電子僅在金屬球內部重新分布，總電荷恆為 0；移開帶電棒後電子恢復均勻分布。'}
             {subMode === 'grounding' && '接地感應起電關鍵順序：①帶電棒靠近 → ②遠端接地 → ③先移開手指再移開棒子，球帶異性電（若先移開棒子再移開手指則恢復電中性）。'}
-            {subMode === 'contact' && '接觸起電時，電子直接於兩物體間轉移，分開後金屬球會獲得與帶電棒「相同」的電性。'}
-            {subMode === 'electroscope' && '帶電棒靠近金屬盤時發生感應使兩箔同電相斥張開；接觸後持久帶電，此時可切換正／負棒測試張角變大或變小，或按接地使金箔閉合！'}
+            {subMode === 'contact' && '接觸起電時，電子直接於兩物體間流入或流出，分開後金屬球會獲得與帶電棒「相同」的電性。'}
+            {subMode === 'electroscope' && '帶電棒靠近金屬盤時發生靜電感應，兩片金箔因帶同種電荷互相排斥而張開；移開帶電棒後金箔恢復閉合。'}
           </p>
         </div>
       </div>
