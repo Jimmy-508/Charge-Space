@@ -102,6 +102,7 @@ export function generateQuestionByCategory(category: QuizCategory, rng = Math.ra
         `質子 ${p.protons}、中子 ${p.neutrons}、電子 ${wrongE === p.electrons ? p.electrons + 1 : wrongE}`,
         `質子 ${p.neutrons}、中子 ${p.protons}、電子 ${p.electrons}`,
         `質子 ${p.protons}、中子 ${Math.max(0, p.neutrons - 1)}、電子 ${p.protons}`,
+        `質子 ${p.protons + 1}、中子 ${p.neutrons}、電子 ${p.electrons}`,
       ]
       const { options, correctIndex } = makeOptions(correct, distractors, rng)
       return {
@@ -184,11 +185,14 @@ export function generateQuestionByCategory(category: QuizCategory, rng = Math.ra
       const pool = ELEMENTS.filter((e) => e.z <= 20 && e.group !== null)
       const target = pick(pool, rng)
       const correct = `第 ${target.period} 週期、第 ${target.group} 族`
+      const g = target.group ?? 1
       const distractors = [
-        `第 ${target.group} 週期、第 ${target.period} 族`,
-        `第 ${Math.min(4, target.period + 1)} 週期、第 ${target.group} 族`,
-        `第 ${target.period} 週期、第 ${target.group === 18 ? 17 : (target.group ?? 1) + 1} 族`,
-        `第 ${Math.max(1, target.period - 1)} 週期、第 ${target.group} 族`,
+        `第 ${g} 週期、第 ${target.period} 族`,
+        `第 ${target.period === 4 ? 3 : target.period + 1} 週期、第 ${g} 族`,
+        `第 ${target.period} 週期、第 ${g === 18 ? 17 : g + 1} 族`,
+        `第 ${target.period === 1 ? 2 : target.period - 1} 週期、第 ${g} 族`,
+        `第 ${target.period === 1 ? 3 : 1} 週期、第 ${g === 1 ? 2 : 1} 族`,
+        `第 ${target.period} 週期、第 ${g === 1 ? 18 : g - 1} 族`,
       ]
       const { options, correctIndex } = makeOptions(correct, distractors, rng)
       return {

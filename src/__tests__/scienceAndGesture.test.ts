@@ -15,6 +15,20 @@ import {
 import { ALL_QUIZ_CATEGORIES, generateNextQuestion, generateQuestionByCategory } from '../data/quizGenerator'
 import { ChargeGestureStateMachine, BRIEF_LOSS_GRACE_MS, LONG_LOSS_RELEASE_MS } from '../gesture/gestureStateMachine'
 import type { TrackedHand } from '../gesture/gestureTypes'
+import {
+  MAX_ZOOM_2D,
+  MAX_ZOOM_3D,
+  MIN_ZOOM_2D,
+  MIN_ZOOM_3D,
+  applyPan2D,
+  applyPan3D,
+  applyPinchZoom2D,
+  applyPinchZoom3D,
+  computeTwoPointMetrics,
+  createDefaultTransform3D,
+  isDoubleTap,
+  isMouseLeftRightPan,
+} from '../components/atomInteractionMath'
 
 function makeSimulatedHand(overrides: Partial<TrackedHand> & { id: string }): TrackedHand {
   const baseLandmarks = Array.from({ length: 21 }, (_, idx) => ({
@@ -292,5 +306,50 @@ describe('5. Simulated-Gesture State Machine (Stabilization, Lock, Grace, Zoom E
     // Past long loss -> tracker purged completely
     const sGone = fsm.update([], 130 + LONG_LOSS_RELEASE_MS + 100, true, 'ready', video, viewport, cfg)
     expect(sGone.handStates).toHaveLength(0)
+  })
+})
+
+describe('6. Atom Model Direct Interactions (Double-Tap Reset, Two-Finger Pinch/Pan, Left+Right Mouse Pan)', () => {
+  it('detects double-tap within delay & distance thresholds and resets transform cleanly', () => {
+    const first = { time: 1000, x: 200, y: 200 }
+    expect(isDoubleTap(first, 1220, 212, 208)).toBe(true)
+    expect(isDoubleTap(first, 1500, 200, 200)).toBe(false)
+    expect(isDoubleTap(first, 1150, 280, 200)).toBe(false)
+
+    const def = createDefaultTransform3D(10.6)
+    expect(def.panX).toBe(0)
+    expect(def.panY).toBe(0)
+    expect(def.zoom).toBe(10.6)
+  })
+
+  it('detects Left+Right mouse button pan (buttons bitmask === 3) and applies clamped pan', () => {
+    expect(isMouseLeftRightPan(3)).toBe(true)
+    expect(isMouseLeftRightPan(1)).toBe(false)
+    expect(isMouseLeftRightPan(2)).toBe(false)
+
+    const p3d = applyPan3D(0, 0, 100, -50, 10, 500)
+    expect(p3d.panX).toBeGreaterThan(0)
+    expect(p3d.panY).toBeGreaterThan(0) // screen up (-dy) moves model up (+panY)
+
+    const p2d = applyPan2D(0, 0, 50, -30)
+    expect(p2d).toEqual({ panX: 50, panY: -30 })
+  })
+
+  it('computes two-finger midpoint/distance and applies pinch zoom in & out with bounds', () => {
+    const m1 = computeTwoPointMetrics({ x: 100, y: 200 }, { x: 200, y: 200 })
+    const m2 = computeTwoPointMetrics({ x: 50, y: 200 }, { x: 250, y: 200 })
+    expect(m1.midpoint).toEqual({ x: 150, y: 200 })
+    expect(m2.distance).toBe(200)
+
+    // Spreading fingers (100 -> 200): 3D camera moves closer (zoom value decreases), 2D scale increases
+    const z3dIn = applyPinchZoom3D(10, m1.distance, m2.distance)
+    expect(z3dIn).toBeLessThan(10)
+    expect(z3dIn).toBeGreaterThanOrEqual(MIN_ZOOM_3D)
+    expect(applyPinchZoom3D(10, 200, 10)).toBe(MAX_ZOOM_3D)
+
+    const z2dIn = applyPinchZoom2D(1, m1.distance, m2.distance)
+    expect(z2dIn).toBeGreaterThan(1)
+    expect(z2dIn).toBeLessThanOrEqual(MAX_ZOOM_2D)
+    expect(applyPinchZoom2D(1, 200, 10)).toBe(MIN_ZOOM_2D)
   })
 })
