@@ -444,6 +444,8 @@ export interface InductionState {
   nearForceStrength: number
   farForceStrength: number
   netAttractionStrength: number
+  /** Signed charge polarity on electroscope leaves (- = negative, + = positive, 0 = neutral) */
+  electroscopeLeafCharge: number
   /** Electroscope leaf divergence angle in degrees (0 to 52) */
   electroscopeAngleDeg: number
 }
@@ -461,13 +463,13 @@ export function computeInductionState(params: {
 
   // Determine sphere net charge:
   // - Untouched & ungrounded: retains retainedCharge (0 initially -> strictly neutral!)
-  // - Grounded while rod is near: opposite charge induced and locked if ungrounded while rod still near
+  // - Grounded while rod is near: opposite charge induced; if rod removed while still grounded -> 0!
   // - Touched by rod: acquires same sign charge as rod
   let sphereNetCharge = retainedCharge
   if (touched && proximity > 0.85) {
     sphereNetCharge = rodCharge > 0 ? 4 : -4
-  } else if (grounded && proximity > 0.25) {
-    sphereNetCharge = rodCharge > 0 ? -Math.round(proximity * 4) : Math.round(proximity * 4)
+  } else if (grounded) {
+    sphereNetCharge = proximity > 0.25 ? (rodCharge > 0 ? -Math.round(proximity * 4) : Math.round(proximity * 4)) : 0
   }
 
   const sphereElectrons = sphereProtons - sphereNetCharge
@@ -501,9 +503,14 @@ export function computeInductionState(params: {
   const farForceStrength = Number(((inducedSep * 12) / (dFar * dFar)).toFixed(2))
   const netAttractionStrength = Number(Math.max(0, nearForceStrength - farForceStrength).toFixed(2))
 
-  // Electroscope leaf angle responds to far-end charge excess (induced or retained)
-  const farExcess = grounded ? 0 : Math.abs(electronShift) * 4 + Math.abs(sphereNetCharge)
-  const electroscopeAngleDeg = Math.min(52, Math.round(farExcess * 8.5))
+  // Electroscope leaf charge = superposition of retained net charge + induced far-end charge
+  // Negative rod pushes electrons down to leaves (negative contribution); positive rod pulls electrons up (positive contribution)
+  // Grounding drains far-end/leaf charge to 0!
+  const inducedLeafSign = rodCharge < 0 ? -1 : rodCharge > 0 ? 1 : 0
+  const electroscopeLeafCharge = grounded
+    ? 0
+    : Number((sphereNetCharge + inducedLeafSign * proximity * 4).toFixed(2))
+  const electroscopeAngleDeg = Math.min(52, Math.round(Math.abs(electroscopeLeafCharge) * 9.5))
 
   return {
     rodCharge,
@@ -517,6 +524,7 @@ export function computeInductionState(params: {
     nearForceStrength,
     farForceStrength,
     netAttractionStrength,
+    electroscopeLeafCharge,
     electroscopeAngleDeg,
   }
 }

@@ -216,6 +216,34 @@ describe('3. Electrostatics Physics Models (Friction, Coulomb, Induction)', () =
       retainedCharge: 0,
     })
     expect(grounded.sphereNetCharge).toBeGreaterThan(0)
+    expect(grounded.electroscopeAngleDeg).toBe(0)
+
+    // Classic CAP exam concept: removing rod while STILL grounded returns net charge to 0
+    const rodRemovedWhileGrounded = computeInductionState({
+      rodCharge: -6,
+      proximity: 0,
+      grounded: true,
+      touched: false,
+      retainedCharge: 4,
+    })
+    expect(rodRemovedWhileGrounded.sphereNetCharge).toBe(0)
+
+    // Electroscope superposition: negatively charged electroscope + negative rod widens angle, positive rod narrows it
+    const esSame = computeInductionState({
+      rodCharge: -6,
+      proximity: 0.8,
+      grounded: false,
+      touched: false,
+      retainedCharge: -4,
+    })
+    const esOpp = computeInductionState({
+      rodCharge: 6,
+      proximity: 0.8,
+      grounded: false,
+      touched: false,
+      retainedCharge: -4,
+    })
+    expect(esSame.electroscopeAngleDeg).toBeGreaterThan(esOpp.electroscopeAngleDeg)
   })
 })
 

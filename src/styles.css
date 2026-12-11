@@ -2039,14 +2039,134 @@ button:disabled {
 
 .induction-stage {
   position: relative;
-  min-height: 380px;
+  min-height: 360px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 1.2rem 7% 1.2rem 2rem;
+  padding: 1.5rem 7% 1.2rem 2rem;
   overflow: hidden;
   touch-action: none;
   user-select: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.induction-stage.is-contact-flash {
+  border-color: var(--gold-bright);
+  box-shadow: inset 0 0 32px rgba(56, 189, 248, 0.22), 0 0 24px rgba(255, 217, 120, 0.35);
+}
+
+.grounding-steps-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: nowrap;
+  max-width: 94%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 6;
+}
+
+.g-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+}
+
+.g-step.done {
+  border-color: var(--neutral);
+  background: var(--neutral-soft);
+  color: #6ee7b7;
+}
+
+:root[data-theme='light'] .g-step.done {
+  color: #047857;
+}
+
+.contact-transfer-badge {
+  position: absolute;
+  top: 50%;
+  left: 58%;
+  transform: translate(-50%, -140%);
+  padding: 0.32rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(2, 22, 46, 0.94);
+  border: 1.5px solid var(--electron);
+  color: #bae6fd;
+  font-size: 0.85rem;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+  z-index: 8;
+  pointer-events: none;
+}
+
+.metal-sphere-rig {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  width: 48%;
+  max-width: 390px;
+}
+
+.metal-sphere-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+.ground-side-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-left: -2px;
+  opacity: 0.35;
+  transition: opacity 180ms ease;
+}
+
+.ground-side-visual.connected {
+  opacity: 1;
+}
+
+.ground-cable {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold-bright), var(--gold-amber));
+}
+
+.ground-symbol {
+  font-size: 1.45rem;
+  line-height: 1.1;
+  color: var(--gold-bright);
+  font-weight: 900;
+}
+
+:root[data-theme='light'] .ground-symbol {
+  color: #b45309;
+}
+
+.ground-side-visual small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gold-champagne);
+  white-space: nowrap;
+}
+
+:root[data-theme='light'] .ground-side-visual small {
+  color: #92400e;
 }
 
 .charged-rod {
@@ -2080,15 +2200,6 @@ button:disabled {
 .rod-signs { display: flex; gap: 0.55rem; font-weight: 900; font-size: 1.05rem; }
 .rod-hint { font-size: 0.7rem; opacity: 0.88; }
 
-.metal-sphere-rig {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.45rem;
-  width: 48%;
-  max-width: 390px;
-}
-
 .metal-sphere {
   position: relative;
   width: 215px;
@@ -2097,6 +2208,7 @@ button:disabled {
   background: radial-gradient(circle at 32% 28%, rgba(226, 232, 240, 0.35), rgba(100, 116, 139, 0.42) 60%, rgba(30, 41, 59, 0.85));
   border: 3px solid rgba(203, 213, 225, 0.65);
   box-shadow: inset -12px -12px 24px rgba(0, 0, 0, 0.35), 0 0 32px rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
 }
 
 .metal-sphere.net-pos { border-color: var(--proton); }
@@ -2187,18 +2299,35 @@ button:disabled {
   width: 44%;
 }
 .es-knob {
-  padding: 0.55rem 1rem;
+  padding: 0.55rem 1.05rem;
   border-radius: 999px;
   background: linear-gradient(135deg, #94a3b8, #475569);
+  border: 2px solid rgba(226, 232, 240, 0.55);
   color: #fff;
   font-weight: 700;
   font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.16rem;
 }
-.es-stem { width: 8px; height: 34px; background: #cbd5e1; }
+.es-knob.is-pos { border-color: var(--proton); box-shadow: 0 0 16px rgba(239, 68, 68, 0.4); }
+.es-knob.is-neg { border-color: var(--electron); box-shadow: 0 0 16px rgba(56, 189, 248, 0.45); }
+.es-knob-signs {
+  display: flex;
+  gap: 0.45rem;
+  font-weight: 900;
+  font-size: 0.92rem;
+}
+.es-ground-tag {
+  font-size: 0.72rem;
+  color: var(--gold-bright);
+}
+.es-stem { width: 8px; height: 32px; background: #cbd5e1; }
 .es-glass {
   position: relative;
-  width: 190px;
-  height: 165px;
+  width: 220px;
+  height: 172px;
   border-radius: 24px;
   border: 2px solid rgba(148, 163, 184, 0.55);
   background: rgba(255, 255, 255, 0.06);
@@ -2208,57 +2337,35 @@ button:disabled {
 .es-leaf {
   position: absolute;
   top: 12px;
-  width: 8px;
-  height: 82px;
-  border-radius: 4px;
+  width: 11px;
+  height: 86px;
+  border-radius: 5px;
   background: linear-gradient(180deg, #fef08a, #f59e0b);
   transform-origin: top center;
   transition: transform 240ms ease;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+.es-leaf.is-pos { box-shadow: 0 0 10px rgba(239, 68, 68, 0.6); }
+.es-leaf.is-neg { box-shadow: 0 0 10px rgba(56, 189, 248, 0.7); }
+.leaf-sign {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #0f172a;
 }
 .es-angle-readout {
   position: absolute;
   bottom: 10px;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: var(--gold-bright);
+  text-align: center;
+  padding: 0 0.4rem;
 }
-
-/* Insulator Polarization (Comb & Paper) */
-.insulator-paper-arena {
-  width: 50%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  align-items: center;
-}
-.insulator-caption { text-align: center; font-size: 0.85rem; }
-.insulator-caption p { margin: 0.2rem 0 0; color: var(--text-secondary); }
-.paper-scrap-box {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.6rem;
-  padding: 1rem;
-  border-radius: 16px;
-  background: rgba(248, 250, 252, 0.14);
-  border: 2px dashed rgba(203, 213, 225, 0.55);
-  transition: transform 220ms ease;
-}
-.dipole-molecule {
-  display: inline-flex;
-  border-radius: 999px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  transition: transform 240ms ease;
-}
-.dipole-pos { background: var(--proton); color: #fff; padding: 0.25rem 0.5rem; font-weight: 900; }
-.dipole-neg { background: var(--electron); color: #021526; padding: 0.25rem 0.5rem; font-weight: 900; }
-.near-far-callout {
-  padding: 0.42rem 0.8rem;
-  border-radius: 999px;
-  background: var(--neutral-soft);
-  border: 1px solid var(--neutral);
-  font-size: 0.82rem;
-  font-weight: 700;
+:root[data-theme='light'] .es-angle-readout {
+  color: #b45309;
 }
 
 /* ============================================================================
