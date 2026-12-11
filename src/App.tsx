@@ -226,7 +226,11 @@ export default function App() {
             <Unit08InductionLab settings={settings} resetSignal={resetSignal} />
           )}
           {activeUnit === 'quiz' && (
-            <Unit09QuizMode settings={settings} resetSignal={resetSignal} />
+            <Unit09QuizMode
+              settings={settings}
+              onUpdateSettings={updateSettings}
+              resetSignal={resetSignal}
+            />
           )}
         </main>
 

@@ -134,6 +134,7 @@ export function AtomModelCanvas({
   const [zoom2d, setZoom2d] = useState(1)
   const pointers2dRef = useRef(new Map<number, Point2D>())
   const lastTwoMetrics2dRef = useRef<{ midpoint: Point2D; distance: number } | null>(null)
+  const hadMultiTouch2dRef = useRef(false)
   const lastMouse2dRef = useRef<Point2D | null>(null)
   const lastTap2dRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const moved2dRef = useRef(0)
@@ -340,7 +341,11 @@ export function AtomModelCanvas({
     }
 
     const onPointerDown = (ev: PointerEvent) => {
-      renderer.domElement.setPointerCapture?.(ev.pointerId)
+      try {
+        renderer.domElement.setPointerCapture?.(ev.pointerId)
+      } catch {
+        // Ignore Safari / synthetic pointer capture errors
+      }
       if (ev.pointerType === 'touch') {
         activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
         if (activePointers.size === 1) {
@@ -489,6 +494,11 @@ export function AtomModelCanvas({
       ev.preventDefault()
     }
 
+    const onGesturePrevent = (ev: Event) => {
+      // Prevent iOS Safari native page pinch-zoom gesture while pinching model
+      ev.preventDefault()
+    }
+
     const dom = renderer.domElement
     dom.addEventListener('pointerdown', onPointerDown)
     dom.addEventListener('pointermove', onPointerMove)
@@ -496,6 +506,8 @@ export function AtomModelCanvas({
     dom.addEventListener('pointercancel', onPointerCancel)
     dom.addEventListener('wheel', onWheel, { passive: false })
     dom.addEventListener('touchmove', onTouchMoveLock, { passive: false })
+    dom.addEventListener('gesturestart', onGesturePrevent, { passive: false })
+    dom.addEventListener('gesturechange', onGesturePrevent, { passive: false })
     dom.addEventListener('dblclick', onDoubleClick)
     dom.addEventListener('contextmenu', onContextMenu)
 
@@ -556,6 +568,8 @@ export function AtomModelCanvas({
       dom.removeEventListener('pointercancel', onPointerCancel)
       dom.removeEventListener('wheel', onWheel)
       dom.removeEventListener('touchmove', onTouchMoveLock)
+      dom.removeEventListener('gesturestart', onGesturePrevent)
+      dom.removeEventListener('gesturechange', onGesturePrevent)
       dom.removeEventListener('dblclick', onDoubleClick)
       dom.removeEventListener('contextmenu', onContextMenu)
       protonTex.dispose()
@@ -582,17 +596,25 @@ export function AtomModelCanvas({
     showResetFeedback,
   ])
 
-  // 2D Interactive Pan / Pinch-Zoom / Double-Tap Reset handlers
+  // 2D Interactive Pan / Pinch-Zoom / Double-Tap Reset handlers (crash-safe: never dereference mutable refs inside React state updaters!)
   const handle2dPointerDown = (ev: React.PointerEvent) => {
-    stage2dRef.current?.setPointerCapture?.(ev.pointerId)
+    try {
+      stage2dRef.current?.setPointerCapture?.(ev.pointerId)
+    } catch {
+      // Ignore Safari / synthetic pointer capture errors
+    }
     if (ev.pointerType === 'touch') {
       pointers2dRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
       if (pointers2dRef.current.size === 1) {
         moved2dRef.current = 0
+        hadMultiTouch2dRef.current = false
         lastTwoMetrics2dRef.current = null
-      } else if (pointers2dRef.current.size === 2) {
+      } else if (pointers2dRef.current.size >= 2) {
+        hadMultiTouch2dRef.current = true
         const [p1, p2] = [...pointers2dRef.current.values()]
-        lastTwoMetrics2dRef.current = computeTwoPointMetrics(p1, p2)
+        if (p1 && p2) {
+          lastTwoMetrics2dRef.current = computeTwoPointMetrics(p1, p2)
+        }
       }
       return
     }
@@ -601,23 +623,28 @@ export function AtomModelCanvas({
 
   const handle2dPointerMove = (ev: React.PointerEvent) => {
     if (ev.pointerType === 'touch') {
-      if (!pointers2dRef.current.has(ev.pointerId)) return
-      const prevPt = pointers2dRef.current.get(ev.pointerId)!
+      const prevPt = pointers2dRef.current.get(ev.pointerId)
+      if (!prevPt) return
       moved2dRef.current += Math.hypot(ev.clientX - prevPt.x, ev.clientY - prevPt.y)
       pointers2dRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
       if (pointers2dRef.current.size >= 2) {
         const [p1, p2] = [...pointers2dRef.current.values()]
+        if (!p1 || !p2) return
         const metrics = computeTwoPointMetrics(p1, p2)
-        if (lastTwoMetrics2dRef.current) {
-          const dmx = metrics.midpoint.x - lastTwoMetrics2dRef.current.midpoint.x
-          const dmy = metrics.midpoint.y - lastTwoMetrics2dRef.current.midpoint.y
+        const prevMetrics = lastTwoMetrics2dRef.current
+        // Update ref immediately, using immutable local copies inside React state updaters!
+        lastTwoMetrics2dRef.current = metrics
+        if (prevMetrics) {
+          const dmx = metrics.midpoint.x - prevMetrics.midpoint.x
+          const dmy = metrics.midpoint.y - prevMetrics.midpoint.y
+          const prevDist = prevMetrics.distance
+          const nextDist = metrics.distance
           setPan2d((cur) => {
             const next = applyPan2D(cur.x, cur.y, dmx, dmy)
             return { x: next.panX, y: next.panY }
           })
-          setZoom2d((cur) => applyPinchZoom2D(cur, lastTwoMetrics2dRef.current!.distance, metrics.distance))
+          setZoom2d((cur) => applyPinchZoom2D(cur, prevDist, nextDist))
         }
-        lastTwoMetrics2dRef.current = metrics
       }
       return
     }
@@ -637,26 +664,31 @@ export function AtomModelCanvas({
 
   const handle2dPointerUp = (ev: React.PointerEvent) => {
     if (ev.pointerType === 'touch') {
-      const wasSingle = pointers2dRef.current.size === 1 && lastTwoMetrics2dRef.current === null
       pointers2dRef.current.delete(ev.pointerId)
-      if (pointers2dRef.current.size < 2) lastTwoMetrics2dRef.current = null
-      if (wasSingle && moved2dRef.current < 10) {
-        const now = performance.now()
-        if (isDoubleTap(lastTap2dRef.current, now, ev.clientX, ev.clientY)) {
-          lastTap2dRef.current = null
-          setPan2d({ x: 0, y: 0 })
-          setZoom2d(1)
-          showResetFeedback()
-          return
+      if (pointers2dRef.current.size < 2) {
+        lastTwoMetrics2dRef.current = null
+      }
+      if (pointers2dRef.current.size === 0) {
+        const wasSingleTap = !hadMultiTouch2dRef.current && moved2dRef.current < 10
+        hadMultiTouch2dRef.current = false
+        if (wasSingleTap) {
+          const now = performance.now()
+          if (isDoubleTap(lastTap2dRef.current, now, ev.clientX, ev.clientY)) {
+            lastTap2dRef.current = null
+            setPan2d({ x: 0, y: 0 })
+            setZoom2d(1)
+            showResetFeedback()
+            return
+          }
+          lastTap2dRef.current = { time: now, x: ev.clientX, y: ev.clientY }
         }
-        lastTap2dRef.current = { time: now, x: ev.clientX, y: ev.clientY }
       }
       return
     }
     if (ev.buttons === 0) lastMouse2dRef.current = null
   }
 
-  // Non-passive native wheel & touchmove listeners on 2D stage so zooming/pinching NEVER scrolls the page (critical in Unit 09!)
+  // Non-passive native wheel, touchmove & Safari gesture listeners on 2D stage so zooming/pinching NEVER scrolls the page
   useEffect(() => {
     if (effectiveMode !== '2d') return
     const el = stage2dRef.current
@@ -667,16 +699,20 @@ export function AtomModelCanvas({
       setZoom2d((cur) => clamp(cur - ev.deltaY * 0.0015, MIN_ZOOM_2D, MAX_ZOOM_2D))
     }
     const onNativeTouchMove = (ev: TouchEvent) => {
-      // Lock page scrolling during 2-finger pinch/pan or active interaction on the 2D model
-      if (ev.touches.length >= 2 || pointers2dRef.current.size >= 2) {
-        ev.preventDefault()
-      }
+      ev.preventDefault()
+    }
+    const onGesturePrevent = (ev: Event) => {
+      ev.preventDefault()
     }
     el.addEventListener('wheel', onNativeWheel, { passive: false })
     el.addEventListener('touchmove', onNativeTouchMove, { passive: false })
+    el.addEventListener('gesturestart', onGesturePrevent, { passive: false })
+    el.addEventListener('gesturechange', onGesturePrevent, { passive: false })
     return () => {
       el.removeEventListener('wheel', onNativeWheel)
       el.removeEventListener('touchmove', onNativeTouchMove)
+      el.removeEventListener('gesturestart', onGesturePrevent)
+      el.removeEventListener('gesturechange', onGesturePrevent)
     }
   }, [effectiveMode])
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, HelpCircle, RefreshCw, RotateCcw, Shield, Trophy, XCircle } from 'lucide-react'
+import { Box, CheckCircle2, HelpCircle, RefreshCw, RotateCcw, Shield, Trophy, XCircle } from 'lucide-react'
 import {
   ALL_QUIZ_CATEGORIES,
   QUIZ_CATEGORY_LABELS,
@@ -14,10 +14,11 @@ import type { TeacherSettings } from '../types/chargeSpace'
 
 interface Unit09Props {
   settings: TeacherSettings
+  onUpdateSettings: (patch: Partial<TeacherSettings>) => void
   resetSignal: number
 }
 
-export function Unit09QuizMode({ settings, resetSignal }: Unit09Props) {
+export function Unit09QuizMode({ settings, onUpdateSettings, resetSignal }: Unit09Props) {
   const [difficulty, setDifficulty] = useState<'basic' | 'challenge'>('basic')
   const [selectedCat, setSelectedCat] = useState<QuizCategory | 'all'>('all')
   const [recentPrompts, setRecentPrompts] = useState<string[]>([])
@@ -256,19 +257,38 @@ export function Unit09QuizMode({ settings, resetSignal }: Unit09Props) {
 
         {/* Right: Visual Model & Animated Concept Explanation */}
         <aside className="glass-card quiz-visual-card">
-          <h4>{isAnswered ? '圖解與模型解析' : difficulty === 'basic' ? '輔助觀察模型（基礎模式）' : '挑戰模式（作答後顯示解析）'}</h4>
+          <div className="preview-header">
+            <h4>{isAnswered ? '圖解與模型解析' : difficulty === 'basic' ? '輔助觀察模型（基礎模式）' : '挑戰模式（作答後顯示解析）'}</h4>
+            {showModelNow && atomPreview && (
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() =>
+                  onUpdateSettings({ atomViewMode: settings.atomViewMode === '3d' ? '2d' : '3d' })
+                }
+                data-gesture-clickable="true"
+              >
+                <Box size={14} />
+                {settings.atomViewMode === '3d' ? '3D（切 2D）' : '2D（切 3D）'}
+              </button>
+            )}
+          </div>
 
           {showModelNow && atomPreview ? (
             <div className="quiz-atom-wrap">
-              <AtomModelCanvas
-                protons={atomPreview.protons}
-                neutrons={atomPreview.neutrons}
-                electrons={atomPreview.electrons}
-                viewMode="2d"
-                showLabels
-                nucleusExpanded
-                ecoMode={settings.performanceMode === 'eco'}
-              />
+              <div className="quiz-atom-stage-box">
+                <AtomModelCanvas
+                  protons={atomPreview.protons}
+                  neutrons={atomPreview.neutrons}
+                  electrons={atomPreview.electrons}
+                  viewMode={settings.atomViewMode}
+                  showLabels={settings.showLabels}
+                  nucleusExpanded
+                  autoRotate={!settings.isPaused}
+                  animationSpeed={settings.animationSpeed}
+                  ecoMode={settings.performanceMode === 'eco'}
+                />
+              </div>
               <div className="heavy-element-counts">
                 <span className="count-pill proton">質子 +：{atomPreview.protons}</span>
                 <span className="count-pill neutron">中子 0：{atomPreview.neutrons}</span>

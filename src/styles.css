@@ -2406,7 +2406,8 @@ button:disabled {
 .fb-steps { margin: 0; padding-left: 1.25rem; line-height: 1.6; font-size: 0.9rem; }
 
 .quiz-visual-card h4 { margin: 0; }
-.quiz-atom-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.quiz-atom-wrap { display: flex; flex-direction: column; gap: 0.55rem; }
+.quiz-atom-stage-box { width: 100%; height: 350px; border-radius: 14px; overflow: hidden; }
 .quiz-locked-visual {
   flex: 1;
   display: flex;
