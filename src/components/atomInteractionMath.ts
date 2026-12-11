@@ -107,3 +107,20 @@ export function isDoubleTap(
   const dist = Math.hypot(x - prevTap.x, y - prevTap.y)
   return dt > 0 && dt <= DOUBLE_TAP_MAX_DELAY_MS && dist <= DOUBLE_TAP_MAX_DIST_PX
 }
+
+export interface BoxRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+/** True edge-to-edge bounding-box collision check (returns true only when edges actually touch or overlap). */
+export function areRectsTouching(a: BoxRect, b: BoxRect, tolerancePx = 2): boolean {
+  return (
+    a.right + tolerancePx >= b.left &&
+    a.left - tolerancePx <= b.right &&
+    a.bottom + tolerancePx >= b.top &&
+    a.top - tolerancePx <= b.bottom
+  )
+}

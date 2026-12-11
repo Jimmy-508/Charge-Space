@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, Layers, Pause, Play, Rewind, RotateCcw } from 'lucide-react'
 import { FRICTION_PAIRS, computeFrictionState, formatSignedCharge } from '../data/scienceModels'
+import { areRectsTouching, isDoubleTap } from '../components/atomInteractionMath'
 import { useGesture } from '../gesture/GestureContext'
 import type { TeacherSettings } from '../types/chargeSpace'
 
@@ -14,36 +15,50 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
   const [viewStyle, setViewStyle] = useState<'both' | 'realistic' | 'charge'>('both')
   const [leftPos, setLeftPos] = useState({ x: 24, y: 50 }) // percent of stage
   const [rightPos, setRightPos] = useState({ x: 76, y: 50 })
+  const [isTouching, setIsTouching] = useState(false)
   const [transferred, setTransferred] = useState(0)
   const [rubEnergy, setRubEnergy] = useState(0)
   const [autoDemo, setAutoDemo] = useState(false)
   const [slowMo, setSlowMo] = useState(false)
   const [localPaused, setLocalPaused] = useState(false)
   const [revealCharges, setRevealCharges] = useState(!settings.predictionMode)
+  const [resetToast, setResetToast] = useState(false)
   const [flyingElectrons, setFlyingElectrons] = useState<Array<{ id: number; dir: 'left-to-right' | 'right-to-left' }>>([])
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const leftElRef = useRef<HTMLDivElement | null>(null)
   const rightElRef = useRef<HTMLDivElement | null>(null)
   const lastRubPosRef = useRef<{ x: number; y: number } | null>(null)
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
+  const stageDownRef = useRef<{ x: number; y: number } | null>(null)
+  const leftPosRef = useRef(leftPos)
+  leftPosRef.current = leftPos
+  const rightPosRef = useRef(rightPos)
+  rightPosRef.current = rightPos
 
   const { registerDraggable, hoveredIds, grabbedIds, triggerSuccessPulse } = useGesture()
   const pair = FRICTION_PAIRS[pairIndex] ?? FRICTION_PAIRS[0]
   const chargeState = useMemo(() => computeFrictionState(pair, transferred), [pair, transferred])
 
-  const resetExperiment = useCallback(() => {
+  const resetExperiment = useCallback((showToast = false) => {
     setLeftPos({ x: 24, y: 50 })
     setRightPos({ x: 76, y: 50 })
+    setIsTouching(false)
     setTransferred(0)
     setRubEnergy(0)
     setAutoDemo(false)
     setLocalPaused(false)
     setFlyingElectrons([])
+    lastRubPosRef.current = null
     setRevealCharges(!settings.predictionMode)
+    if (showToast) {
+      setResetToast(true)
+      window.setTimeout(() => setResetToast(false), 900)
+    }
   }, [settings.predictionMode])
 
   useEffect(() => {
-    resetExperiment()
+    resetExperiment(false)
   }, [resetSignal, pairIndex, resetExperiment])
 
   const triggerTransferStep = useCallback(() => {
@@ -58,7 +73,7 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
     })
   }, [pair.maxTransferElectrons, pair.electronFlow, slowMo])
 
-  // Check contact + reciprocating rub distance
+  // Check TRUE edge-to-edge DOM bounding box contact before transferring electrons!
   const handlePositionChange = useCallback(
     (side: 'left' | 'right', nextX: number, nextY: number) => {
       const clampedX = Math.max(12, Math.min(88, nextX))
@@ -66,15 +81,43 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
       if (side === 'left') setLeftPos({ x: clampedX, y: clampedY })
       else setRightPos({ x: clampedX, y: clampedY })
 
-      const other = side === 'left' ? rightPos : leftPos
-      const dist = Math.hypot(clampedX - other.x, clampedY - other.y)
-      if (dist < 26) {
+      const stageRect = stageRef.current?.getBoundingClientRect()
+      const leftRect = leftElRef.current?.getBoundingClientRect()
+      const rightRect = rightElRef.current?.getBoundingClientRect()
+      if (!stageRect || !leftRect || !rightRect) return
+
+      // Predict exact edge rects at the new position (since state updates on next frame)
+      const nextLeftCenterX = stageRect.left + ((side === 'left' ? clampedX : leftPosRef.current.x) / 100) * stageRect.width
+      const nextLeftCenterY = stageRect.top + ((side === 'left' ? clampedY : leftPosRef.current.y) / 100) * stageRect.height
+      const nextRightCenterX = stageRect.left + ((side === 'right' ? clampedX : rightPosRef.current.x) / 100) * stageRect.width
+      const nextRightCenterY = stageRect.top + ((side === 'right' ? clampedY : rightPosRef.current.y) / 100) * stageRect.height
+
+      const predLeft = {
+        left: nextLeftCenterX - leftRect.width / 2,
+        right: nextLeftCenterX + leftRect.width / 2,
+        top: nextLeftCenterY - leftRect.height / 2,
+        bottom: nextLeftCenterY + leftRect.height / 2,
+      }
+      const predRight = {
+        left: nextRightCenterX - rightRect.width / 2,
+        right: nextRightCenterX + rightRect.width / 2,
+        top: nextRightCenterY - rightRect.height / 2,
+        bottom: nextRightCenterY + rightRect.height / 2,
+      }
+
+      const touching = areRectsTouching(predLeft, predRight, 2)
+      setIsTouching(touching)
+
+      if (touching) {
         const prev = lastRubPosRef.current
         if (prev) {
-          const delta = Math.hypot(clampedX - prev.x, clampedY - prev.y)
+          const deltaPx = Math.hypot(
+            ((clampedX - prev.x) / 100) * stageRect.width,
+            ((clampedY - prev.y) / 100) * stageRect.height,
+          )
           setRubEnergy((energy) => {
-            const nextEnergy = energy + delta
-            if (nextEnergy >= 16) {
+            const nextEnergy = energy + deltaPx
+            if (nextEnergy >= 72) {
               triggerTransferStep()
               return 0
             }
@@ -86,7 +129,7 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
         lastRubPosRef.current = null
       }
     },
-    [leftPos, rightPos, triggerTransferStep],
+    [triggerTransferStep],
   )
 
   // Register BOTH objects for independent dual-hand gold gesture control!
@@ -139,10 +182,12 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
       if (phase < 1.2) {
         // Approach
         const t = phase / 1.2
+        setIsTouching(false)
         setLeftPos({ x: 24 + t * 18, y: 50 })
         setRightPos({ x: 76 - t * 18, y: 50 })
       } else if (phase < 7.8) {
-        // Reciprocating rub
+        // Reciprocating rub (edges touching!)
+        setIsTouching(true)
         const osc = Math.sin((phase - 1.2) * 3.8) * 11
         setLeftPos({ x: 43, y: 50 + osc })
         setRightPos({ x: 57, y: 50 - osc })
@@ -152,10 +197,12 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
         }
       } else if (phase < 9.2) {
         // Separate to show final charges
+        setIsTouching(false)
         const t = (phase - 7.8) / 1.4
         setLeftPos({ x: 43 - t * 19, y: 50 })
         setRightPos({ x: 57 + t * 19, y: 50 })
       } else {
+        setIsTouching(false)
         setAutoDemo(false)
         return
       }
@@ -182,11 +229,38 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
   }
 
   const stagePhaseLabel =
-    transferred === 0
-      ? '摩擦前（兩物體皆電中性）'
-      : Math.hypot(leftPos.x - rightPos.x, leftPos.y - rightPos.y) < 28
-        ? '摩擦中（電子轉移中）'
-        : '摩擦後（帶等量異性電）'
+    isTouching
+      ? '邊緣接觸摩擦中（電子轉移中！）'
+      : transferred === 0
+        ? '尚未接觸：將兩物體邊緣靠在一起往復摩擦（連點兩下可重設）'
+        : '摩擦後（帶等量異性電・連點兩下可重設）'
+
+  const handleStagePointerDown = (ev: React.PointerEvent) => {
+    if (ev.pointerType === 'touch') {
+      stageDownRef.current = { x: ev.clientX, y: ev.clientY }
+    }
+  }
+
+  const handleStagePointerUp = (ev: React.PointerEvent) => {
+    if (ev.pointerType !== 'touch' || !stageDownRef.current) return
+    const moved = Math.hypot(ev.clientX - stageDownRef.current.x, ev.clientY - stageDownRef.current.y)
+    stageDownRef.current = null
+    if (moved < 12) {
+      const now = performance.now()
+      if (isDoubleTap(lastTapRef.current, now, ev.clientX, ev.clientY)) {
+        lastTapRef.current = null
+        resetExperiment(true)
+        return
+      }
+      lastTapRef.current = { time: now, x: ev.clientX, y: ev.clientY }
+    }
+  }
+
+  const handleStageDoubleClick = (ev: React.MouseEvent) => {
+    if (ev.button === 0) {
+      resetExperiment(true)
+    }
+  }
 
   const renderChargesInside = (protons: number, electrons: number) => {
     if (viewStyle === 'realistic') return null
@@ -295,15 +369,23 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
           {revealCharges ? <EyeOff size={14} /> : <Eye size={14} />}
           {revealCharges ? '隱藏帶電結果' : '揭曉帶電結果'}
         </button>
-        <button type="button" className="pill-btn" onClick={resetExperiment} data-gesture-clickable="true">
+        <button type="button" className="pill-btn" onClick={() => resetExperiment(true)} data-gesture-clickable="true">
           <RotateCcw size={14} />
           重設
         </button>
       </div>
 
       {/* Interactive Rubbing Arena */}
-      <section ref={stageRef} className="glass-card friction-stage" aria-label="摩擦起電互動實驗區">
+      <section
+        ref={stageRef}
+        className={`glass-card friction-stage ${isTouching ? 'is-contact' : ''}`}
+        aria-label="摩擦起電互動實驗區"
+        onPointerDown={handleStagePointerDown}
+        onPointerUp={handleStagePointerUp}
+        onDoubleClick={handleStageDoubleClick}
+      >
         <div className="stage-phase-pill">{stagePhaseLabel}</div>
+        {resetToast && <div className="atom-reset-toast">已重設實驗</div>}
 
         {/* Left Draggable Object */}
         <div

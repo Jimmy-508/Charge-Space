@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bolt, Hand, RotateCcw, Sparkles, Zap } from 'lucide-react'
 import { computeInductionState, formatSignedCharge } from '../data/scienceModels'
+import { isDoubleTap } from '../components/atomInteractionMath'
 import { useGesture } from '../gesture/GestureContext'
 import type { TeacherSettings } from '../types/chargeSpace'
 
@@ -18,21 +19,28 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
   const [grounded, setGrounded] = useState(false)
   const [retainedCharge, setRetainedCharge] = useState(0)
   const [hasTouched, setHasTouched] = useState(false)
+  const [resetToast, setResetToast] = useState(false)
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const rodElRef = useRef<HTMLDivElement | null>(null)
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
+  const stageDownRef = useRef<{ x: number; y: number } | null>(null)
   const { registerDraggable, hoveredIds, grabbedIds } = useGesture()
 
-  const resetAll = () => {
+  const resetAll = useCallback((showToast = false) => {
     setRodX(18)
     setGrounded(false)
     setRetainedCharge(0)
     setHasTouched(false)
-  }
+    if (showToast) {
+      setResetToast(true)
+      window.setTimeout(() => setResetToast(false), 900)
+    }
+  }, [])
 
   useEffect(() => {
-    resetAll()
-  }, [resetSignal, subMode])
+    resetAll(false)
+  }, [resetSignal, subMode, resetAll])
 
   const maxRodX = subMode === 'contact' ? 45 : 40
   const proximity = Math.max(0, Math.min(1, (rodX - 12) / (maxRodX - 12)))
@@ -146,7 +154,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
           >
             使用正電玻璃棒（+）
           </button>
-          <button type="button" className="pill-btn" onClick={resetAll} data-gesture-clickable="true">
+          <button type="button" className="pill-btn" onClick={() => resetAll(true)} data-gesture-clickable="true">
             <RotateCcw size={14} />
             重設
           </button>
@@ -174,7 +182,35 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       </div>
 
       {/* Main Interactive Stage */}
-      <section ref={stageRef} className="glass-card induction-stage" aria-label="靜電感應互動舞台">
+      <section
+        ref={stageRef}
+        className="glass-card induction-stage"
+        aria-label="靜電感應互動舞台"
+        onPointerDown={(ev) => {
+          if ((ev.target as HTMLElement).closest('button')) return
+          if (ev.pointerType === 'touch') stageDownRef.current = { x: ev.clientX, y: ev.clientY }
+        }}
+        onPointerUp={(ev) => {
+          if ((ev.target as HTMLElement).closest('button')) return
+          if (ev.pointerType !== 'touch' || !stageDownRef.current) return
+          const moved = Math.hypot(ev.clientX - stageDownRef.current.x, ev.clientY - stageDownRef.current.y)
+          stageDownRef.current = null
+          if (moved < 12) {
+            const now = performance.now()
+            if (isDoubleTap(lastTapRef.current, now, ev.clientX, ev.clientY)) {
+              lastTapRef.current = null
+              resetAll(true)
+              return
+            }
+            lastTapRef.current = { time: now, x: ev.clientX, y: ev.clientY }
+          }
+        }}
+        onDoubleClick={(ev) => {
+          if ((ev.target as HTMLElement).closest('button')) return
+          if (ev.button === 0) resetAll(true)
+        }}
+      >
+        {resetToast && <div className="atom-reset-toast">已重設實驗</div>}
         {/* Charged Rod (Draggable by Gold Hand or Mouse/Touch) */}
         <div
           ref={rodElRef}

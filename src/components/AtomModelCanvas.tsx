@@ -484,12 +484,18 @@ export function AtomModelCanvas({
       zoomLevel = clamp(zoomLevel + ev.deltaY * 0.006, MIN_ZOOM_3D, MAX_ZOOM_3D)
     }
 
+    const onTouchMoveLock = (ev: TouchEvent) => {
+      // Prevent page scrolling/pinch-zooming while manipulating or zooming the 3D model
+      ev.preventDefault()
+    }
+
     const dom = renderer.domElement
     dom.addEventListener('pointerdown', onPointerDown)
     dom.addEventListener('pointermove', onPointerMove)
     dom.addEventListener('pointerup', onPointerUp)
     dom.addEventListener('pointercancel', onPointerCancel)
     dom.addEventListener('wheel', onWheel, { passive: false })
+    dom.addEventListener('touchmove', onTouchMoveLock, { passive: false })
     dom.addEventListener('dblclick', onDoubleClick)
     dom.addEventListener('contextmenu', onContextMenu)
 
@@ -549,6 +555,7 @@ export function AtomModelCanvas({
       dom.removeEventListener('pointerup', onPointerUp)
       dom.removeEventListener('pointercancel', onPointerCancel)
       dom.removeEventListener('wheel', onWheel)
+      dom.removeEventListener('touchmove', onTouchMoveLock)
       dom.removeEventListener('dblclick', onDoubleClick)
       dom.removeEventListener('contextmenu', onContextMenu)
       protonTex.dispose()
@@ -649,9 +656,29 @@ export function AtomModelCanvas({
     if (ev.buttons === 0) lastMouse2dRef.current = null
   }
 
-  const handle2dWheel = (ev: React.WheelEvent) => {
-    setZoom2d((cur) => clamp(cur - ev.deltaY * 0.0015, MIN_ZOOM_2D, MAX_ZOOM_2D))
-  }
+  // Non-passive native wheel & touchmove listeners on 2D stage so zooming/pinching NEVER scrolls the page (critical in Unit 09!)
+  useEffect(() => {
+    if (effectiveMode !== '2d') return
+    const el = stage2dRef.current
+    if (!el) return
+    const onNativeWheel = (ev: WheelEvent) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+      setZoom2d((cur) => clamp(cur - ev.deltaY * 0.0015, MIN_ZOOM_2D, MAX_ZOOM_2D))
+    }
+    const onNativeTouchMove = (ev: TouchEvent) => {
+      // Lock page scrolling during 2-finger pinch/pan or active interaction on the 2D model
+      if (ev.touches.length >= 2 || pointers2dRef.current.size >= 2) {
+        ev.preventDefault()
+      }
+    }
+    el.addEventListener('wheel', onNativeWheel, { passive: false })
+    el.addEventListener('touchmove', onNativeTouchMove, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onNativeWheel)
+      el.removeEventListener('touchmove', onNativeTouchMove)
+    }
+  }, [effectiveMode])
 
   const handle2dDoubleClick = (ev: React.MouseEvent) => {
     if (ev.button === 0) {
@@ -692,7 +719,6 @@ export function AtomModelCanvas({
         onPointerMove={handle2dPointerMove}
         onPointerUp={handle2dPointerUp}
         onPointerCancel={handle2dPointerUp}
-        onWheel={handle2dWheel}
         onDoubleClick={handle2dDoubleClick}
         onContextMenu={(e) => e.preventDefault()}
       >

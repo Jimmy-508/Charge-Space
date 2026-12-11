@@ -24,6 +24,7 @@ import {
   applyPan3D,
   applyPinchZoom2D,
   applyPinchZoom3D,
+  areRectsTouching,
   computeTwoPointMetrics,
   createDefaultTransform3D,
   isDoubleTap,
@@ -351,5 +352,18 @@ describe('6. Atom Model Direct Interactions (Double-Tap Reset, Two-Finger Pinch/
     expect(z2dIn).toBeGreaterThan(1)
     expect(z2dIn).toBeLessThanOrEqual(MAX_ZOOM_2D)
     expect(applyPinchZoom2D(1, 200, 10)).toBe(MIN_ZOOM_2D)
+  })
+
+  it('requires true edge-to-edge bounding-box contact for friction electron transfer', () => {
+    const left = { left: 100, right: 300, top: 100, bottom: 200 }
+    const farRight = { left: 340, right: 540, top: 100, bottom: 200 }
+    const touchingRight = { left: 301, right: 501, top: 100, bottom: 200 }
+    const overlappingRight = { left: 260, right: 460, top: 130, bottom: 230 }
+    const verticallySeparated = { left: 250, right: 450, top: 240, bottom: 340 }
+
+    expect(areRectsTouching(left, farRight)).toBe(false)
+    expect(areRectsTouching(left, verticallySeparated)).toBe(false)
+    expect(areRectsTouching(left, touchingRight)).toBe(true)
+    expect(areRectsTouching(left, overlappingRight)).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, RotateCcw, Sigma } from 'lucide-react'
 import {
   COULOMB_K_DISPLAY,
@@ -6,6 +6,7 @@ import {
   computeCoulombForce,
   formatSignedCharge,
 } from '../data/scienceModels'
+import { isDoubleTap } from '../components/atomInteractionMath'
 import { useGesture } from '../gesture/GestureContext'
 import type { TeacherSettings } from '../types/chargeSpace'
 
@@ -21,19 +22,30 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
   const [x2, setX2] = useState(72)
   const [showCoulombFormula, setShowCoulombFormula] = useState(settings.showFormulas)
   const [revealResult, setRevealResult] = useState(!settings.predictionMode)
+  const [resetToast, setResetToast] = useState(false)
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const orb1Ref = useRef<HTMLDivElement | null>(null)
   const orb2Ref = useRef<HTMLDivElement | null>(null)
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
+  const stageDownRef = useRef<{ x: number; y: number } | null>(null)
   const { registerDraggable, hoveredIds, grabbedIds } = useGesture()
 
-  useEffect(() => {
+  const resetExperiment = useCallback((showToast = false) => {
     setQ1(3)
     setQ2(-3)
     setX1(28)
     setX2(72)
     setRevealResult(!settings.predictionMode)
-  }, [resetSignal, settings.predictionMode])
+    if (showToast) {
+      setResetToast(true)
+      window.setTimeout(() => setResetToast(false), 900)
+    }
+  }, [settings.predictionMode])
+
+  useEffect(() => {
+    resetExperiment(false)
+  }, [resetSignal, resetExperiment])
 
   useEffect(() => {
     setShowCoulombFormula(settings.showFormulas)
@@ -157,7 +169,32 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
       </div>
 
       {/* Interactive Dual-Charge Force Stage */}
-      <section ref={stageRef} className="glass-card force-stage" aria-label="靜電力互動舞台">
+      <section
+        ref={stageRef}
+        className="glass-card force-stage"
+        aria-label="靜電力互動舞台"
+        onPointerDown={(ev) => {
+          if (ev.pointerType === 'touch') stageDownRef.current = { x: ev.clientX, y: ev.clientY }
+        }}
+        onPointerUp={(ev) => {
+          if (ev.pointerType !== 'touch' || !stageDownRef.current) return
+          const moved = Math.hypot(ev.clientX - stageDownRef.current.x, ev.clientY - stageDownRef.current.y)
+          stageDownRef.current = null
+          if (moved < 12) {
+            const now = performance.now()
+            if (isDoubleTap(lastTapRef.current, now, ev.clientX, ev.clientY)) {
+              lastTapRef.current = null
+              resetExperiment(true)
+              return
+            }
+            lastTapRef.current = { time: now, x: ev.clientX, y: ev.clientY }
+          }
+        }}
+        onDoubleClick={(ev) => {
+          if (ev.button === 0) resetExperiment(true)
+        }}
+      >
+        {resetToast && <div className="atom-reset-toast">已重設實驗</div>}
         {/* Distance ruler line */}
         <div
           className="distance-ruler"
