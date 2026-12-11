@@ -14,7 +14,7 @@ type SubLabMode = 'induction' | 'grounding' | 'contact' | 'electroscope'
 
 interface FlowingElectron {
   id: number
-  kind: 'ground-out' | 'ground-in' | 'contact-into-sphere' | 'contact-out-of-sphere'
+  kind: 'ground-out' | 'ground-in' | 'contact-into-sphere' | 'contact-out-of-sphere' | 'es-down' | 'es-up'
   delayMs: number
   offsetY: number
 }
@@ -30,6 +30,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
   const [contactFlash, setContactFlash] = useState(false)
   const [resetToast, setResetToast] = useState(false)
   const [flowingElectrons, setFlowingElectrons] = useState<FlowingElectron[]>([])
+  const [esFlowDir, setEsFlowDir] = useState<'down' | 'up' | null>(null)
 
   // Measured geometry bounds for pixel-accurate rod placement across 1920px, 1440px, 1366px, and mobile!
   const [rodBoundsPct, setRodBoundsPct] = useState({ minPct: 16, maxPct: 60 })
@@ -40,6 +41,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const stageDownRef = useRef<{ x: number; y: number } | null>(null)
   const prevRetainedRef = useRef(0)
+  const prevEsLeafChargeRef = useRef(0)
   const stepTimersRef = useRef<number[]>([])
 
   const { registerDraggable, hoveredIds, grabbedIds } = useGesture()
@@ -71,6 +73,8 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       setGrounded(false)
       setRetainedCharge(0)
       prevRetainedRef.current = 0
+      prevEsLeafChargeRef.current = 0
+      setEsFlowDir(null)
       setHasTouched(false)
       setContactFlash(false)
       setFlowingElectrons([])
@@ -176,6 +180,25 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       }),
     [rodSign, proximity, subMode, grounded, retainedCharge],
   )
+
+  // Electroscope vertical free-electron flow along the metal stem when rod approaches or moves away!
+  useEffect(() => {
+    if (subMode !== 'electroscope') return
+    const nextLeaf = indState.electroscopeLeafCharge
+    const prevLeaf = prevEsLeafChargeRef.current
+    const delta = nextLeaf - prevLeaf
+    if (Math.abs(delta) >= 0.65) {
+      // More negative leaf charge (delta < 0) => electrons flowed DOWN from knob to leaves.
+      // More positive leaf charge (delta > 0) => electrons flowed UP from leaves to knob.
+      const dir: 'down' | 'up' = delta < 0 ? 'down' : 'up'
+      const count = Math.max(2, Math.min(4, Math.round(Math.abs(delta))))
+      prevEsLeafChargeRef.current = nextLeaf
+      setEsFlowDir(dir)
+      spawnFlowStream(dir === 'down' ? 'es-down' : 'es-up', count)
+      const clearDir = window.setTimeout(() => setEsFlowDir(null), 950)
+      stepTimersRef.current.push(clearDir)
+    }
+  }, [subMode, indState.electroscopeLeafCharge, spawnFlowStream])
 
   const updateApproachFromClientX = useCallback(
     (clientX: number) => {
@@ -392,7 +415,26 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                 </div>
               )}
             </div>
-            <div className="es-stem" />
+            <div className="es-stem-wrap">
+              <div className="es-stem" />
+              {flowingElectrons
+                .filter((f) => f.kind === 'es-down' || f.kind === 'es-up')
+                .map((f) => (
+                  <span
+                    key={f.id}
+                    className={`flow-electron-orb ${f.kind}`}
+                    style={{ animationDelay: `${f.delayMs}ms` }}
+                    aria-hidden="true"
+                  >
+                    −
+                  </span>
+                ))}
+              {esFlowDir && (
+                <span className="es-flow-badge">
+                  {esFlowDir === 'down' ? 'e⁻ ↓ 流向金箔' : 'e⁻ ↑ 流向金屬盤'}
+                </span>
+              )}
+            </div>
             <div className="es-glass">
               <div
                 className={`es-leaf left ${leafSignChar === '+' ? 'is-pos' : leafSignChar === '−' ? 'is-neg' : ''}`}
