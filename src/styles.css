@@ -1818,6 +1818,8 @@ button:disabled {
 
 .flying-electron-dot.left-to-right { animation: fly-lr 500ms ease-out forwards; }
 .flying-electron-dot.right-to-left { animation: fly-rl 500ms ease-out forwards; }
+.friction-stage.is-vertical .flying-electron-dot.left-to-right { animation: fly-tb 500ms ease-out forwards; }
+.friction-stage.is-vertical .flying-electron-dot.right-to-left { animation: fly-bt 500ms ease-out forwards; }
 .flying-electron-dot.is-slow { animation-duration: 1150ms; }
 
 @keyframes fly-lr {
@@ -1830,6 +1832,18 @@ button:disabled {
   0% { transform: translate(80px, -15px) scale(0.8); opacity: 0.2; }
   50% { transform: translate(0px, -36px) scale(1.2); opacity: 1; }
   100% { transform: translate(-80px, -15px) scale(0.9); opacity: 0; }
+}
+
+@keyframes fly-tb {
+  0% { transform: translate(-15px, -74px) scale(0.8); opacity: 0.2; }
+  50% { transform: translate(12px, 0px) scale(1.2); opacity: 1; }
+  100% { transform: translate(-15px, 74px) scale(0.9); opacity: 0; }
+}
+
+@keyframes fly-bt {
+  0% { transform: translate(-15px, 74px) scale(0.8); opacity: 0.2; }
+  50% { transform: translate(12px, 0px) scale(1.2); opacity: 1; }
+  100% { transform: translate(-15px, -74px) scale(0.9); opacity: 0; }
 }
 
 .rub-progress-bar {
@@ -1980,6 +1994,36 @@ button:disabled {
 
 .force-vector.dir-right { left: calc(100% + 6px); }
 .force-vector.dir-left { right: calc(100% + 6px); }
+
+/* Parallel non-overlapping tracks when attracting spheres are close */
+.force-vector.offset-top {
+  top: -18px;
+  left: 50%;
+  right: auto;
+  z-index: 7;
+}
+
+.force-vector.offset-bottom {
+  top: calc(100% + 18px);
+  right: 50%;
+  left: auto;
+  z-index: 7;
+}
+
+.force-vector.offset-bottom .vector-label {
+  top: 12px;
+}
+
+.force-vector.is-tight-repel.dir-left .vector-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.force-vector.is-tight-repel.dir-right .vector-label {
+  left: 0;
+  transform: none;
+}
 
 .force-vector.dir-right::after,
 .force-vector.dir-left::after {
@@ -2216,6 +2260,34 @@ button:disabled {
 .flow-electron-orb.contact-out-of-sphere {
   left: -12px;
   animation: electron-contact-out 720ms ease-in-out forwards;
+}
+
+.flow-electron-orb.contact-into-sphere-v {
+  top: -12px;
+  margin-top: 0;
+  margin-left: -12px;
+  animation: electron-contact-in-v 720ms ease-in-out forwards;
+}
+
+.flow-electron-orb.contact-out-of-sphere-v {
+  top: -12px;
+  margin-top: 0;
+  margin-left: -12px;
+  animation: electron-contact-out-v 720ms ease-in-out forwards;
+}
+
+@keyframes electron-contact-in-v {
+  0% { transform: translateY(-56px) scale(0.9); opacity: 0; }
+  20% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateY(42px) scale(0.95); opacity: 0; }
+}
+
+@keyframes electron-contact-out-v {
+  0% { transform: translateY(42px) scale(0.95); opacity: 0; }
+  20% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateY(-56px) scale(0.85); opacity: 0; }
 }
 
 @keyframes electron-ground-out {
@@ -3149,15 +3221,160 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .induction-stage {
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: 4.5rem 1rem 1rem;
-    min-height: 440px;
+  .stage-phase-pill {
+    max-width: 92%;
+    text-align: center;
+    font-size: 0.76rem;
+    padding: 0.28rem 0.7rem;
+    line-height: 1.35;
   }
 
-  .charged-rod {
-    top: 22%;
+  /* Unit 06 Mobile Vertical Friction Layout */
+  .friction-stage.is-vertical {
+    height: 430px;
+  }
+
+  .friction-stage.is-vertical .friction-object {
+    width: 184px;
+    min-height: 82px;
+    padding: 0.45rem 0.65rem;
+    gap: 0.3rem;
+  }
+
+  .friction-stage.is-vertical .friction-object.kind-glass-rod,
+  .friction-stage.is-vertical .friction-object.kind-plastic-rod {
+    width: 192px;
+    min-height: 76px;
+  }
+
+  .friction-stage.is-vertical .friction-object.kind-balloon {
+    width: 152px;
+    min-height: 118px;
+  }
+
+  .friction-stage.is-vertical .micro-charge {
+    width: 17px;
+    height: 17px;
+    font-size: 0.68rem;
+  }
+
+  .friction-stage.is-vertical .transfer-direction-banner {
+    bottom: 38px;
+    font-size: 0.75rem;
+    padding: 0.26rem 0.68rem;
+    max-width: 94%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Unit 07 Mobile Compact Non-Overlapping Orbs */
+  .force-stage {
+    height: 310px;
+  }
+
+  .force-banner {
+    font-size: 0.78rem;
+    padding: 0.34rem 0.72rem;
+  }
+
+  .charge-sphere {
+    width: 64px;
+    height: 64px;
+  }
+
+  .charge-sphere strong {
+    font-size: 1.25rem;
+  }
+
+  .sphere-tag {
+    font-size: 0.66rem;
+  }
+
+  .vector-label {
+    font-size: 0.72rem;
+  }
+
+  /* Unit 08 Mobile True Vertical Axis (Rod at Top -> Target Below, Ground Wire on Right) */
+  .induction-stage.is-vertical {
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 4.5rem 0.75rem 1rem;
+    min-height: 495px;
+  }
+
+  .induction-stage.is-vertical .charged-rod {
+    width: 172px;
+    padding: 0.45rem 0.68rem;
+    gap: 0.18rem;
+  }
+
+  .induction-stage.is-vertical .rod-title {
+    font-size: 0.82rem;
+  }
+
+  .induction-stage.is-vertical .rod-signs {
+    font-size: 0.96rem;
+    gap: 0.42rem;
+  }
+
+  .induction-stage.is-vertical .metal-sphere-anchor,
+  .induction-stage.is-vertical .metal-sphere {
+    width: 172px;
+    height: 172px;
+  }
+
+  .induction-stage.is-vertical .sphere-charge {
+    width: 19px;
+    height: 19px;
+    font-size: 0.74rem;
+  }
+
+  /* Place near(top)/far(bottom) badges on LEFT side of sphere so TOP stays clear for rod & RIGHT stays clear for ground wire */
+  .induction-stage.is-vertical .end-badge {
+    font-size: 0.68rem;
+    padding: 0.2rem 0.44rem;
+    line-height: 1.25;
+    text-align: center;
+    border-radius: 10px;
+  }
+
+  .induction-stage.is-vertical .end-badge.near {
+    top: 10%;
+    left: auto;
+    right: calc(100% + 6px);
+  }
+
+  .induction-stage.is-vertical .end-badge.far {
+    top: auto;
+    bottom: 10%;
+    left: auto;
+    right: calc(100% + 6px);
+  }
+
+  /* Compact RIGHT-side grounding wire fits cleanly inside mobile screen without shifting sphere off-center */
+  .induction-stage.is-vertical .ground-side-visual {
+    width: 58px;
+  }
+
+  .induction-stage.is-vertical .ground-cable {
+    width: 40px;
+  }
+
+  .induction-stage.is-vertical .ground-symbol {
+    font-size: 1.3rem;
+    margin-left: 10px;
+  }
+
+  .induction-stage.is-vertical .ground-side-visual small {
+    font-size: 0.66rem;
+    margin-left: 4px;
+  }
+
+  .induction-stage.is-vertical .electroscope-rig {
+    width: 100%;
+    transform: scale(0.92);
+    transform-origin: center bottom;
   }
 
   .metal-sphere-rig,

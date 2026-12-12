@@ -20,9 +20,12 @@ interface FlowingElectron {
 }
 
 export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
+  const [isVertical, setIsVertical] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 820px)').matches : false,
+  )
   const [subMode, setSubMode] = useState<SubLabMode>('induction')
   const [rodSign, setRodSign] = useState<-1 | 1>(-1)
-  /** Normalized approach progress 0 (far left) -> 1 (closest / touching) — resolution-independent! */
+  /** Normalized approach progress 0 (far) -> 1 (closest / touching) — resolution-independent! */
   const [approach, setApproach] = useState(0.15)
   const [grounded, setGrounded] = useState(false)
   const [retainedCharge, setRetainedCharge] = useState(0)
@@ -32,7 +35,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
   const [flowingElectrons, setFlowingElectrons] = useState<FlowingElectron[]>([])
   const [esFlowDir, setEsFlowDir] = useState<'down' | 'up' | null>(null)
 
-  // Measured geometry bounds for pixel-accurate rod placement across 1920px, 1440px, 1366px, and mobile!
+  // Measured geometry bounds for pixel-accurate rod placement across desktop (X-axis) and mobile portrait (Y-axis)!
   const [rodBoundsPct, setRodBoundsPct] = useState({ minPct: 16, maxPct: 60 })
 
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -92,12 +95,34 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
 
   useEffect(() => () => clearStepTimers(), [clearStepTimers])
 
-  // Measure real stage, rod, and target (sphere or electroscope) rects so contact physically touches on EVERY screen width!
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 820px)')
+    const onChange = () => setIsVertical(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // Measure real stage, rod, and target (sphere or electroscope) rects so contact physically touches on EVERY screen!
   const measureRodBounds = useCallback(() => {
     const stageRect = stageRef.current?.getBoundingClientRect()
     const rodRect = rodElRef.current?.getBoundingClientRect()
     const targetRect = targetElRef.current?.getBoundingClientRect()
-    if (!stageRect || !rodRect || !targetRect || stageRect.width === 0) return
+    if (!stageRect || !rodRect || !targetRect || stageRect.width === 0 || stageRect.height === 0) return
+
+    if (isVertical) {
+      // Mobile portrait: rod moves VERTICALLY from top safe zone straight down toward top of sphere / electroscope knob!
+      const topSafePx = subMode === 'contact' ? 76 : subMode === 'grounding' ? 54 : 18
+      const minPx = topSafePx + rodRect.height / 2
+      const desiredGapPx = subMode === 'contact' ? -4 : subMode === 'electroscope' ? 20 : 28
+      const maxPx = Math.max(minPx + 36, targetRect.top - stageRect.top - rodRect.height / 2 - desiredGapPx)
+      setRodBoundsPct({
+        minPct: Math.max(8, (minPx / stageRect.height) * 100),
+        maxPct: Math.min(72, (maxPx / stageRect.height) * 100),
+      })
+      return
+    }
 
     const minPx = rodRect.width / 2 + 18
     // In contact mode: rod's right edge physically touches target's left edge (slight 4px contact kiss).
@@ -109,7 +134,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       minPct: Math.max(8, (minPx / stageRect.width) * 100),
       maxPct: Math.min(82, (maxPx / stageRect.width) * 100),
     })
-  }, [subMode])
+  }, [subMode, isVertical])
 
   useEffect(() => {
     measureRodBounds()
@@ -120,9 +145,9 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
       ro.disconnect()
       window.removeEventListener('resize', measureRodBounds)
     }
-  }, [measureRodBounds, subMode])
+  }, [measureRodBounds, subMode, isVertical])
 
-  const rodLeftPct = rodBoundsPct.minPct + approach * (rodBoundsPct.maxPct - rodBoundsPct.minPct)
+  const rodPosPct = rodBoundsPct.minPct + approach * (rodBoundsPct.maxPct - rodBoundsPct.minPct)
   const proximity = approach
 
   // Continuous grounding physics + animated flowing electrons along the ground wire!
@@ -200,16 +225,18 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
     }
   }, [subMode, indState.electroscopeLeafCharge, spawnFlowStream])
 
-  const updateApproachFromClientX = useCallback(
-    (clientX: number) => {
+  const updateApproachFromPointer = useCallback(
+    (clientX: number, clientY: number) => {
       const rect = stageRef.current?.getBoundingClientRect()
-      if (!rect || rect.width === 0) return
-      const pct = ((clientX - rect.left) / rect.width) * 100
+      if (!rect || rect.width === 0 || rect.height === 0) return
+      const pct = isVertical
+        ? ((clientY - rect.top) / rect.height) * 100
+        : ((clientX - rect.left) / rect.width) * 100
       const span = Math.max(1, rodBoundsPct.maxPct - rodBoundsPct.minPct)
       const next = Math.max(0, Math.min(1, (pct - rodBoundsPct.minPct) / span))
       setApproach(next)
     },
-    [rodBoundsPct],
+    [rodBoundsPct, isVertical],
   )
 
   // Gold hand draggable rod
@@ -217,13 +244,13 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
     return registerDraggable({
       id: 'induction-charged-rod',
       getRect: () => rodElRef.current?.getBoundingClientRect() ?? null,
-      onDragMove: (_hand, pt) => updateApproachFromClientX(pt.x),
+      onDragMove: (_hand, pt) => updateApproachFromPointer(pt.x, pt.y),
     })
-  }, [registerDraggable, updateApproachFromClientX])
+  }, [registerDraggable, updateApproachFromPointer])
 
   const startMouseDrag = (ev: React.PointerEvent) => {
     ev.preventDefault()
-    const onMove = (e: PointerEvent) => updateApproachFromClientX(e.clientX)
+    const onMove = (e: PointerEvent) => updateApproachFromPointer(e.clientX, e.clientY)
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
@@ -242,17 +269,33 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
     [],
   )
 
-  // Free electrons shift along x according to indState.electronShift
+  // Free electrons shift along X (desktop horizontal) OR Y (mobile vertical, matching the rod directly above!)
   const freeElectrons = useMemo(() => {
     const count = indState.sphereElectrons
     return Array.from({ length: count }, (_, idx) => {
       const base = positiveLattice[idx % positiveLattice.length]
-      const shiftX = indState.electronShift * 23
-      const clampedX = Math.max(13, Math.min(87, base.x + shiftX + (idx >= 10 ? 5 : 0)))
-      const offsetY = idx >= 10 ? 10 : 6
-      return { x: clampedX, y: Math.min(84, base.y + offsetY) }
+      let x: number
+      let y: number
+      if (isVertical) {
+        const shiftY = indState.electronShift * 23
+        x = base.x + (idx >= 10 ? 7 : 5)
+        y = base.y + shiftY + (idx >= 10 ? 4 : 0)
+      } else {
+        const shiftX = indState.electronShift * 23
+        x = base.x + shiftX + (idx >= 10 ? 5 : 0)
+        y = base.y + (idx >= 10 ? 10 : 6)
+      }
+      // Keep every electron cleanly inside the circular metal sphere boundary
+      const dx = x - 50
+      const dy = y - 50
+      const dist = Math.hypot(dx, dy)
+      if (dist > 37) {
+        x = 50 + (dx / dist) * 37
+        y = 50 + (dy / dist) * 37
+      }
+      return { x, y }
     })
-  }, [indState.sphereElectrons, indState.electronShift, positiveLattice])
+  }, [indState.sphereElectrons, indState.electronShift, positiveLattice, isVertical])
 
   // Rod visible charge count drops as electrons transfer in contact mode
   const rodSignCount = subMode === 'contact' ? Math.max(2, 6 - Math.abs(retainedCharge)) : 6
@@ -327,10 +370,10 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         </button>
       </div>
 
-      {/* Main Interactive Stage (Rock-steady alignment — zero vertical or horizontal jumping!) */}
+      {/* Main Interactive Stage (Rock-steady alignment — horizontal on desktop, vertical top->bottom on mobile!) */}
       <section
         ref={stageRef}
-        className={`glass-card induction-stage ${contactFlash ? 'is-contact-flash' : ''}`}
+        className={`glass-card induction-stage ${isVertical ? 'is-vertical' : ''} ${contactFlash ? 'is-contact-flash' : ''}`}
         aria-label="靜電感應互動舞台"
         onPointerDown={(ev) => {
           if ((ev.target as HTMLElement).closest('button')) return
@@ -365,7 +408,9 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
               ? rodSign < 0
                 ? '已接觸起電：電子由負電棒流入金屬球 → 金屬球帶負電（同性電）'
                 : '已接觸起電：金屬球電子流出至正電棒 → 金屬球帶正電（同性電）'
-              : '將帶電棒向右拖曳至「實際接觸金屬球」觀察電子流入／流出'}
+              : isVertical
+                ? '將帶電棒向下拖曳至「實際接觸金屬球」觀察電子流入／流出'
+                : '將帶電棒向右拖曳至「實際接觸金屬球」觀察電子流入／流出'}
           </div>
         )}
         {subMode === 'grounding' && (
@@ -386,7 +431,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
         <div
           ref={rodElRef}
           className={`charged-rod ${rodSign < 0 ? 'negative' : 'positive'} ${hoveredIds.has('induction-charged-rod') ? 'gesture-hover' : ''} ${grabbedIds.has('induction-charged-rod') ? 'gesture-grabbed' : ''}`}
-          style={{ left: `${rodLeftPct}%` }}
+          style={isVertical ? { left: '50%', top: `${rodPosPct}%` } : { left: `${rodPosPct}%` }}
           onPointerDown={startMouseDrag}
           role="slider"
           aria-label="拖曳帶電棒靠近或遠離"
@@ -399,7 +444,7 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
               <span key={i}>{rodSign < 0 ? '−' : '+'}</span>
             ))}
           </div>
-          <small className="rod-hint">← 捏合／拖曳移動 →</small>
+          <small className="rod-hint">{isVertical ? '↑ 拖曳靠近／遠離 ↓' : '← 捏合／拖曳移動 →'}</small>
         </div>
 
         {/* Right Side: Electroscope OR Centered Conductor Metal Sphere */}
@@ -464,8 +509,28 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
               >
                 {settings.showLabels && (
                   <>
-                    <span className="end-badge near">近端：{indState.nearEndChargeLabel}</span>
-                    <span className="end-badge far">遠端：{indState.farEndChargeLabel}</span>
+                    <span className="end-badge near">
+                      {isVertical ? (
+                        <>
+                          近端(上)
+                          <br />
+                          {indState.nearEndChargeLabel}
+                        </>
+                      ) : (
+                        `近端：${indState.nearEndChargeLabel}`
+                      )}
+                    </span>
+                    <span className="end-badge far">
+                      {isVertical ? (
+                        <>
+                          遠端(下)
+                          <br />
+                          {indState.farEndChargeLabel}
+                        </>
+                      ) : (
+                        `遠端：${indState.farEndChargeLabel}`
+                      )}
+                    </span>
                   </>
                 )}
 
@@ -492,18 +557,25 @@ export function Unit08InductionLab({ settings, resetSignal }: Unit08Props) {
                 ))}
               </div>
 
-              {/* Flowing electron particles crossing the LEFT contact boundary in Contact mode */}
+              {/* Flowing electron particles crossing the contact boundary (LEFT on desktop, TOP on mobile vertical) */}
               {subMode === 'contact' &&
                 flowingElectrons
                   .filter((f) => f.kind === 'contact-into-sphere' || f.kind === 'contact-out-of-sphere')
                   .map((f) => (
                     <span
                       key={f.id}
-                      className={`flow-electron-orb ${f.kind}`}
-                      style={{
-                        top: `calc(50% + ${f.offsetY}px)`,
-                        animationDelay: `${f.delayMs}ms`,
-                      }}
+                      className={`flow-electron-orb ${f.kind}${isVertical ? '-v' : ''}`}
+                      style={
+                        isVertical
+                          ? {
+                              left: `calc(50% + ${f.offsetY}px)`,
+                              animationDelay: `${f.delayMs}ms`,
+                            }
+                          : {
+                              top: `calc(50% + ${f.offsetY}px)`,
+                              animationDelay: `${f.delayMs}ms`,
+                            }
+                      }
                       aria-hidden="true"
                     >
                       −

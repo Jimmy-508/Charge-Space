@@ -23,6 +23,7 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
   const [showCoulombFormula, setShowCoulombFormula] = useState(settings.showFormulas)
   const [revealResult, setRevealResult] = useState(!settings.predictionMode)
   const [resetToast, setResetToast] = useState(false)
+  const [stageMetrics, setStageMetrics] = useState({ width: 900, orbWidth: 96 })
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const orb1Ref = useRef<HTMLDivElement | null>(null)
@@ -30,6 +31,40 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const stageDownRef = useRef<{ x: number; y: number } | null>(null)
   const { registerDraggable, hoveredIds, grabbedIds } = useGesture()
+
+  // Measure real stage & orb widths so orbs NEVER overlap even at r = 1.00 on narrow phones!
+  useEffect(() => {
+    const measure = () => {
+      const sRect = stageRef.current?.getBoundingClientRect()
+      const oRect = orb1Ref.current?.getBoundingClientRect()
+      if (!sRect || sRect.width === 0) return
+      setStageMetrics({
+        width: sRect.width,
+        orbWidth: oRect && oRect.width > 0 ? oRect.width : sRect.width < 600 ? 64 : 96,
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    if (stageRef.current) ro.observe(stageRef.current)
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+
+  const edgeMarginPct = Math.max(12, Math.min(20, ((stageMetrics.orbWidth / 2 + 12) / Math.max(240, stageMetrics.width)) * 100))
+  const minPercentGap = Math.max(16, Math.min(34, ((stageMetrics.orbWidth + 16) / Math.max(240, stageMetrics.width)) * 100))
+  const maxPercentGap = Math.max(minPercentGap + 24, 100 - edgeMarginPct * 2)
+
+  // Keep spheres cleanly separated when viewport resizes
+  useEffect(() => {
+    if (x2 - x1 < minPercentGap) {
+      const mid = Math.max(edgeMarginPct + minPercentGap / 2, Math.min(100 - edgeMarginPct - minPercentGap / 2, (x1 + x2) / 2))
+      setX1(mid - minPercentGap / 2)
+      setX2(mid + minPercentGap / 2)
+    }
+  }, [minPercentGap, edgeMarginPct, x1, x2])
 
   const resetExperiment = useCallback((showToast = false) => {
     setQ1(3)
@@ -52,12 +87,11 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
   }, [settings.showFormulas])
 
   // Keep minimum separation so charges never overlap or diverge
-  const minPercentGap = 16
   const moveOrb1 = (pct: number) => {
-    setX1(Math.max(12, Math.min(x2 - minPercentGap, pct)))
+    setX1(Math.max(edgeMarginPct, Math.min(x2 - minPercentGap, pct)))
   }
   const moveOrb2 = (pct: number) => {
-    setX2(Math.min(88, Math.max(x1 + minPercentGap, pct)))
+    setX2(Math.min(100 - edgeMarginPct, Math.max(x1 + minPercentGap, pct)))
   }
 
   // Dual-hand gold gesture registration (each hand independently grabs q1 or q2!)
@@ -96,8 +130,8 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
       const rect = stageRef.current?.getBoundingClientRect()
       if (!rect) return
       const pct = ((e.clientX - rect.left) / rect.width) * 100
-      if (which === 1) setX1((cur) => Math.max(12, Math.min(x2 - minPercentGap, pct || cur)))
-      else setX2((cur) => Math.min(88, Math.max(x1 + minPercentGap, pct || cur)))
+      if (which === 1) setX1((cur) => Math.max(edgeMarginPct, Math.min(x2 - minPercentGap, pct || cur)))
+      else setX2((cur) => Math.min(100 - edgeMarginPct, Math.max(x1 + minPercentGap, pct || cur)))
     }
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
@@ -107,10 +141,29 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
     window.addEventListener('pointerup', onUp)
   }
 
-  // Map percent distance (16..76) to teaching units r (1.0 .. 4.75)
-  const rawDistance = Math.max(COULOMB_MIN_DISTANCE, Number(((x2 - x1) / 16).toFixed(2)))
+  // Map dynamic [minPercentGap..maxPercentGap] cleanly to teaching units r (1.00 .. 4.75)
+  const gapSpan = Math.max(1, maxPercentGap - minPercentGap)
+  const normalizedGap = Math.max(0, (x2 - x1 - minPercentGap) / gapSpan)
+  const rawDistance = Math.max(COULOMB_MIN_DISTANCE, Number((COULOMB_MIN_DISTANCE + normalizedGap * 3.75).toFixed(2)))
   const force = useMemo(() => computeCoulombForce(q1, q2, rawDistance), [q1, q2, rawDistance])
-  const arrowLen = Math.round(28 + force.relativeArrowScale * 95)
+
+  // Responsive force vector length + non-overlapping parallel tracks when spheres are close!
+  const isCompactStage = stageMetrics.width < 560
+  const baseArrowLen = Math.round((isCompactStage ? 22 : 28) + force.relativeArrowScale * (isCompactStage ? 58 : 95))
+  const edgeGapPx = Math.max(0, ((x2 - x1) / 100) * stageMetrics.width - stageMetrics.orbWidth)
+  const availLeftOuterPx = Math.max(20, (x1 / 100) * stageMetrics.width - stageMetrics.orbWidth / 2 - 22)
+  const availRightOuterPx = Math.max(20, ((100 - x2) / 100) * stageMetrics.width - stageMetrics.orbWidth / 2 - 22)
+  const attractTight = force.interaction === 'attract' && baseArrowLen > edgeGapPx / 2 - 16
+  const repelTight = force.interaction === 'repel' && baseArrowLen > Math.min(availLeftOuterPx, availRightOuterPx)
+
+  const arrowLen =
+    force.interaction === 'attract'
+      ? attractTight
+        ? Math.min(baseArrowLen, Math.round(stageMetrics.width * 0.34))
+        : baseArrowLen
+      : repelTight
+        ? Math.max(24, Math.round(Math.min(availLeftOuterPx, availRightOuterPx)))
+        : baseArrowLen
 
   const chargeClass = (q: number) => (q > 0 ? 'positive' : q < 0 ? 'negative' : 'neutral')
 
@@ -229,7 +282,7 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
           <strong>{formatSignedCharge(q1)}</strong>
           {revealResult && force.forceOn1Sign !== 0 && (
             <div
-              className={`force-vector ${force.forceOn1Sign > 0 ? 'dir-right' : 'dir-left'} kind-${force.interaction}`}
+              className={`force-vector ${force.forceOn1Sign > 0 ? 'dir-right' : 'dir-left'} kind-${force.interaction} ${attractTight ? 'offset-top' : ''} ${repelTight ? 'is-tight-repel' : ''}`}
               style={{ width: `${arrowLen}px` }}
             >
               <span className="vector-label">F₁ = {force.forceMagnitude}</span>
@@ -252,7 +305,7 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
           <strong>{formatSignedCharge(q2)}</strong>
           {revealResult && force.forceOn2Sign !== 0 && (
             <div
-              className={`force-vector ${force.forceOn2Sign > 0 ? 'dir-right' : 'dir-left'} kind-${force.interaction}`}
+              className={`force-vector ${force.forceOn2Sign > 0 ? 'dir-right' : 'dir-left'} kind-${force.interaction} ${attractTight ? 'offset-bottom' : ''} ${repelTight ? 'is-tight-repel' : ''}`}
               style={{ width: `${arrowLen}px` }}
             >
               <span className="vector-label">F₂ = {force.forceMagnitude}</span>
@@ -276,14 +329,14 @@ export function Unit07CoulombForceLab({ settings, resetSignal }: Unit07Props) {
             <span>兩球距離 r（最小限制 {COULOMB_MIN_DISTANCE}）：<strong>{force.clampedDistance.toFixed(2)}</strong></span>
             <input
               type="range"
-              min={16}
-              max={72}
-              value={Math.round(x2 - x1)}
+              min={Math.round(minPercentGap)}
+              max={Math.round(maxPercentGap)}
+              value={Math.round(Math.max(minPercentGap, Math.min(maxPercentGap, x2 - x1)))}
               onChange={(e) => {
-                const gap = Number(e.target.value)
+                const gap = Math.max(minPercentGap, Number(e.target.value))
                 const mid = 50
-                setX1(Math.max(12, mid - gap / 2))
-                setX2(Math.min(88, mid + gap / 2))
+                setX1(Math.max(edgeMarginPct, mid - gap / 2))
+                setX2(Math.min(100 - edgeMarginPct, mid + gap / 2))
               }}
             />
           </label>

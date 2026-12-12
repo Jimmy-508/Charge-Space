@@ -11,10 +11,13 @@ interface Unit06Props {
 }
 
 export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
+  const [isVertical, setIsVertical] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 720px)').matches : false,
+  )
   const [pairIndex, setPairIndex] = useState(0)
   const [viewStyle, setViewStyle] = useState<'both' | 'realistic' | 'charge'>('both')
-  const [leftPos, setLeftPos] = useState({ x: 24, y: 50 }) // percent of stage
-  const [rightPos, setRightPos] = useState({ x: 76, y: 50 })
+  const [leftPos, setLeftPos] = useState(() => (isVertical ? { x: 50, y: 30 } : { x: 24, y: 50 })) // percent of stage
+  const [rightPos, setRightPos] = useState(() => (isVertical ? { x: 50, y: 72 } : { x: 76, y: 50 }))
   const [isTouching, setIsTouching] = useState(false)
   const [transferred, setTransferred] = useState(0)
   const [rubEnergy, setRubEnergy] = useState(0)
@@ -41,8 +44,8 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
   const chargeState = useMemo(() => computeFrictionState(pair, transferred), [pair, transferred])
 
   const resetExperiment = useCallback((showToast = false) => {
-    setLeftPos({ x: 24, y: 50 })
-    setRightPos({ x: 76, y: 50 })
+    setLeftPos(isVertical ? { x: 50, y: 30 } : { x: 24, y: 50 })
+    setRightPos(isVertical ? { x: 50, y: 72 } : { x: 76, y: 50 })
     setIsTouching(false)
     setTransferred(0)
     setRubEnergy(0)
@@ -55,11 +58,20 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
       setResetToast(true)
       window.setTimeout(() => setResetToast(false), 900)
     }
-  }, [settings.predictionMode])
+  }, [settings.predictionMode, isVertical])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 720px)')
+    const onChange = () => setIsVertical(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     resetExperiment(false)
-  }, [resetSignal, pairIndex, resetExperiment])
+  }, [resetSignal, pairIndex, isVertical, resetExperiment])
 
   const triggerTransferStep = useCallback(() => {
     setTransferred((cur) => {
@@ -183,14 +195,24 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
         // Approach
         const t = phase / 1.2
         setIsTouching(false)
-        setLeftPos({ x: 24 + t * 18, y: 50 })
-        setRightPos({ x: 76 - t * 18, y: 50 })
+        if (isVertical) {
+          setLeftPos({ x: 50, y: 30 + t * 13 })
+          setRightPos({ x: 50, y: 72 - t * 13 })
+        } else {
+          setLeftPos({ x: 24 + t * 18, y: 50 })
+          setRightPos({ x: 76 - t * 18, y: 50 })
+        }
       } else if (phase < 7.8) {
         // Reciprocating rub (edges touching!)
         setIsTouching(true)
         const osc = Math.sin((phase - 1.2) * 3.8) * 11
-        setLeftPos({ x: 43, y: 50 + osc })
-        setRightPos({ x: 57, y: 50 - osc })
+        if (isVertical) {
+          setLeftPos({ x: 50 + osc, y: 43 })
+          setRightPos({ x: 50 - osc, y: 59 })
+        } else {
+          setLeftPos({ x: 43, y: 50 + osc })
+          setRightPos({ x: 57, y: 50 - osc })
+        }
         if (phase - lastTransferPhase > 1.15) {
           lastTransferPhase = phase
           triggerTransferStep()
@@ -199,8 +221,13 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
         // Separate to show final charges
         setIsTouching(false)
         const t = (phase - 7.8) / 1.4
-        setLeftPos({ x: 43 - t * 19, y: 50 })
-        setRightPos({ x: 57 + t * 19, y: 50 })
+        if (isVertical) {
+          setLeftPos({ x: 50, y: 43 - t * 13 })
+          setRightPos({ x: 50, y: 59 + t * 13 })
+        } else {
+          setLeftPos({ x: 43 - t * 19, y: 50 })
+          setRightPos({ x: 57 + t * 19, y: 50 })
+        }
       } else {
         setIsTouching(false)
         setAutoDemo(false)
@@ -210,7 +237,7 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
     }
     rafId = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafId)
-  }, [autoDemo, localPaused, settings.isPaused, settings.animationSpeed, slowMo, triggerTransferStep])
+  }, [autoDemo, localPaused, settings.isPaused, settings.animationSpeed, slowMo, isVertical, triggerTransferStep])
 
   const startMouseDrag = (side: 'left' | 'right', ev: React.PointerEvent) => {
     ev.preventDefault()
@@ -378,7 +405,7 @@ export function Unit06FrictionLab({ settings, resetSignal }: Unit06Props) {
       {/* Interactive Rubbing Arena */}
       <section
         ref={stageRef}
-        className={`glass-card friction-stage ${isTouching ? 'is-contact' : ''}`}
+        className={`glass-card friction-stage ${isVertical ? 'is-vertical' : ''} ${isTouching ? 'is-contact' : ''}`}
         aria-label="摩擦起電互動實驗區"
         onPointerDown={handleStagePointerDown}
         onPointerUp={handleStagePointerUp}
